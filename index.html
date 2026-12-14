@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>دفتر جراحی</title>
+  <meta name="claude:search" content="دفتر جراحی کولورکتال: a Persian trial app with a Jalali surgery calendar, patient file uploads, a surgery report and follow-up visit pages. White, right-to-left layout.">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <nav class="stages" id="stages" aria-label="مرحله‌ها"></nav>
+
+  <header class="top">
+    <div>
+      <h1>دفتر جراحی</h1>
+      <p id="today-label"></p>
+    </div>
+    <button type="button" class="primary" id="new-patient">＋ بیمار جدید</button>
+  </header>
+
+  <div id="alert"></div>
+
+  <nav class="tabs" aria-label="بخش‌ها">
+    <button type="button" data-view="day">روزانه</button>
+    <button type="button" data-view="week">هفتگی</button>
+    <button type="button" data-view="admit">پذیرش <span class="badge" id="badge" hidden></span></button>
+    <button type="button" data-view="patients">بیماران</button>
+  </nav>
+
+  <main id="view"></main>
+
+  <footer>
+    <span>اطلاعات فقط در همین مرورگر و روی همین دستگاه نگه‌داری می‌شود. عکس‌ها و PDFها در فایل پشتیبان نیستند.</span>
+    <button type="button" class="link" id="export">دریافت فایل پشتیبان</button>
+    <button type="button" class="link" id="import">بازیابی از فایل پشتیبان</button>
+    <input type="file" id="import-file" accept=".json,application/json" hidden>
+  </footer>
+
+  <dialog id="patient-dialog" aria-labelledby="form-title">
+    <form id="patient-form" novalidate>
+      <h2 id="form-title"></h2>
+
+      <div class="voice-box">
+        <button type="button" class="record" id="f-record" aria-pressed="false" data-idle="🎤 ضبط صدا" data-busy="⏹ پایان ضبط">🎤 ضبط صدا</button>
+        <p class="hint">مثلاً: «بیمار … شماره … عمل … بیماری …»</p>
+        <p class="voice-status" id="voice-status" aria-live="polite"></p>
+      </div>
+
+      <label for="f-name">نام و نام خانوادگی</label>
+      <input id="f-name" name="name" autocomplete="off">
+
+      <label for="f-phone">شماره تماس</label>
+      <input id="f-phone" name="phone" type="tel" dir="ltr" autocomplete="off">
+
+      <label for="f-date">تاریخ جراحی (خورشیدی)</label>
+      <div class="field-row">
+        <input id="f-date" name="date" dir="ltr" inputmode="numeric" placeholder="سال/ماه/روز" autocomplete="off">
+        <button type="button" id="f-date-toggle" aria-expanded="false">تقویم</button>
+      </div>
+      <p class="hint" id="f-date-hint" aria-live="polite"></p>
+      <div id="f-picker"></div>
+
+      <label for="f-type">نوع جراحی</label>
+      <input id="f-type" name="type" list="type-list" autocomplete="off">
+      <datalist id="type-list"></datalist>
+
+      <label for="f-disease">بیماری</label>
+      <input id="f-disease" name="disease" list="disease-list" autocomplete="off">
+      <datalist id="disease-list"></datalist>
+
+      <p class="error" id="form-error" role="alert"></p>
+
+      <div class="actions">
+        <button type="submit" class="primary">ثبت بیمار</button>
+        <button type="button" id="f-close">انصراف</button>
+        <button type="button" class="danger" id="f-delete">حذف کامل</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" role="status"></div>
+
+  <script src="js/jalali.js"></script>
+  <script src="js/store.js"></script>
+  <script src="js/picker.js"></script>
+  <script src="js/platform.js"></script>
+  <script src="js/voice.js"></script>
+  <script src="js/files.js"></script>
+  <script src="js/patient.js"></script>
+  <script src="js/question.js"></script>
+  <script src="js/answers-parse.js"></script>
+  <script src="js/report-schema.js"></script>
+  <script src="js/report-parse.js"></script>
+  <script src="js/report.js"></script>
+  <script src="js/export.js"></script>
+  <script src="js/followup-schema.js"></script>
+  <script src="js/followup-parse.js"></script>
+  <script src="js/followup.js"></script>
+  <script src="js/stages.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
