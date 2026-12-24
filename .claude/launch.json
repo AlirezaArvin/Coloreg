@@ -3,9 +3,9 @@
   "configurations": [
     {
       "name": "notebook",
-      "runtimeExecutable": "python",
-      "runtimeArgs": ["-m", "http.server", "8765", "--bind", "127.0.0.1"],
-      "port": 8765
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["server/app.py"],
+      "port": 8770
     }
   ]
 }

@@ -1,3 +1,10 @@
+@font-face {
+  font-family: Vazirmatn;
+  src: url("../vendor/vazirmatn/Vazirmatn.woff2") format("woff2");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
 :root {
   --bg: #ffffff;
   --soft-bg: #f6f8fc;
@@ -59,13 +66,19 @@ h1, h2, h3, p { margin: 0; }
 
 /* نوار روزهای هفته */
 .strip-row { display: flex; align-items: stretch; gap: 6px; }
-.strip { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 6px; flex: 1; min-width: 0; }
+.strip { --gap: 6px; position: relative; display: flex; gap: var(--gap); flex: 1; min-width: 0; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; cursor: grab; }
+.strip::-webkit-scrollbar { display: none; }
+.strip.dragging, .strip.dragging .daybox { cursor: grabbing; user-select: none; }
+@media (pointer: coarse) { .strip { scroll-snap-type: x mandatory; } }
 .arrow { flex: none; padding: 4px 11px; font-size: 1.2rem; color: var(--muted); }
-.daybox { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 8px 2px; line-height: 1.4; }
+.daybox { flex: 0 0 calc((100% - 6 * var(--gap)) / 7); scroll-snap-align: start; user-select: none; display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 8px 2px; line-height: 1.4; }
 .daybox-name, .daybox-month { font-size: .75rem; color: var(--muted); white-space: nowrap; }
 .daybox-num { font-size: 1.5rem; font-weight: 700; }
 .daybox-count { margin-top: 4px; padding: 0 8px; border-radius: 1em; background: var(--accent-soft); color: var(--accent); font-size: .75rem; font-weight: 700; white-space: nowrap; }
 .daybox-count.none { background: none; color: #a9b1c2; }
+/* حاشیه‌ی تمرکز داخل کادر است تا نوار آن را نبُرد */
+.daybox:focus-visible { outline-offset: -4px; }
+.daybox.selected:focus-visible { outline-color: #fff; }
 .daybox.today { border-color: var(--accent); }
 .daybox.selected { background: var(--accent); border-color: var(--accent); color: #fff; }
 .daybox.selected .daybox-name, .daybox.selected .daybox-month { color: #dbe2fb; }
@@ -288,6 +301,22 @@ body.no-save .save-off { display: block; }
 body.no-save .export-bar .primary, body.no-save #export { display: none; }
 body.no-voice .record, body.no-voice .voice-bar, body.no-voice .voice-box, body.no-voice .hint.center { display: none; }
 
+/* سرور */
+body.not-ready .stages, body.not-ready .top button, body.not-ready .tabs, body.not-ready footer { display: none; }
+#sync { position: fixed; pointer-events: none; inset-block-end: 8px; inset-inline-start: 8px; z-index: 5; padding: 6px 12px; border-radius: 999px; background: var(--soft-bg); color: var(--muted); font-size: .82rem; box-shadow: 0 1px 6px rgba(31, 42, 61, .18); }
+#sync.bad { background: #b42318; color: #fff; font-weight: 700; }
+
+/* ورود */
+body.locked > :not(dialog.login) { display: none !important; }
+dialog.login { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 16px; border: 0; border-radius: 0; background: var(--soft-bg); }
+dialog.login[open] { display: flex; }
+.login form { width: min(380px, 100%); margin: auto; padding: 28px 24px; border: 1px solid var(--line); border-radius: 16px; background: var(--bg); box-shadow: 0 4px 20px rgba(31, 42, 61, .08); }
+.login h1 { font-size: 1.5rem; text-align: center; }
+.login .muted { margin-bottom: 12px; text-align: center; color: var(--muted); }
+.login input { min-height: 46px; }
+.login input[dir="ltr"] { text-align: left; }
+.login button { width: 100%; min-height: 48px; margin-top: 6px; font-size: 1.05rem; }
+
 /* پیگیری */
 .op-strip { margin-bottom: 10px; padding: 8px 14px; border-radius: 12px; background: var(--soft-bg); font-weight: 600; }
 .report-tabs button.add-visit { border-style: dashed; color: var(--accent); }
@@ -319,7 +348,7 @@ dialog.export-dialog { width: min(820px, 96vw); max-width: 96vw; max-height: 94v
   .stages button { flex-direction: column; gap: 2px; font-size: .75rem; }
   .brief-grid { grid-template-columns: 1fr; }
   .strip-row { gap: 3px; }
-  .strip { gap: 3px; }
+  .strip { --gap: 3px; }
   .arrow { padding: 2px 5px; }
   .daybox { padding: 6px 0; }
   .daybox-name, .daybox-month { font-size: .6rem; }

@@ -94,6 +94,7 @@
     state.date = iso;
     state.view = 'day';
     state.pickerOpen = false;
+    strip.date = null;
     render();
   }
 
@@ -111,29 +112,142 @@
 
   /* ---------- روزانه ---------- */
 
+  // نوار روزها پیوسته است و با کشیدن جابه‌جا می‌شود؛ هر بار ۱۰ هفته پیش و پس ساخته می‌شود
+  const STRIP_WEEKS = 10;
+  const STRIP_DAYS = (2 * STRIP_WEEKS + 1) * 7;
+  const weekStart = (iso) => J.addDays(iso, -J.weekdayIndex(iso));
+  // from: اولین روز ساخته‌شده؛ pos: شماره‌ی اولین روزِ در دید؛ date: روزی که نوار برایش تنظیم شده
+  const strip = { el: null, from: null, pos: 0, date: null, movedAt: 0, dragging: false, timer: null };
+
+  const nearEdge = () => strip.pos < 28 || strip.pos > STRIP_DAYS - 35;
+  const stripMoving = () => strip.dragging || Date.now() - strip.movedAt < 300;
+
+  // روز انتخاب‌شده در دید باشد؛ اگر هست، نوار تکان نمی‌خورد
+  function aimStrip() {
+    const at = strip.from && J.diffDays(state.date, strip.from);
+    if (strip.date !== state.date && !(strip.from && at >= strip.pos - 0.1 && at <= strip.pos + 6.1)) {
+      const first = weekStart(state.date);
+      if (!strip.from) strip.from = J.addDays(first, -7 * STRIP_WEEKS);
+      strip.pos = J.diffDays(first, strip.from);
+    }
+    strip.date = state.date;
+    if (nearEdge()) {
+      const first = J.addDays(strip.from, Math.round(strip.pos));
+      strip.from = J.addDays(weekStart(first), -7 * STRIP_WEEKS);
+      strip.pos = J.diffDays(first, strip.from);
+    }
+  }
+
+  const stripStep = () => Math.abs(strip.el.children[1].getBoundingClientRect().left - strip.el.children[0].getBoundingClientRect().left);
+
+  // در صفحه‌ی راست‌به‌چپ، scrollLeft به سوی روزهای بعد منفی می‌شود
+  function placeStrip() {
+    if (!strip.el?.isConnected) return;
+    strip.el.scrollLeft = -strip.pos * stripStep();
+    showTodayButton();
+  }
+
+  function showTodayButton() {
+    const at = J.diffDays(state.today, strip.from);
+    const button = $('go-today');
+    if (button) button.hidden = state.date === state.today && at > strip.pos - 0.6 && at < strip.pos + 6.6;
+  }
+
+  function stripScrolled() {
+    if (!strip.el?.isConnected) return;
+    strip.pos = -strip.el.scrollLeft / stripStep();
+    strip.movedAt = Date.now();
+    showTodayButton();
+    clearTimeout(strip.timer);
+    strip.timer = setTimeout(stripSettled, 350);
+  }
+
+  // نزدیک انتها، روزهای بعدی ساخته می‌شوند تا نوار تمام نشود
+  function stripSettled() {
+    if (state.view === 'day' && !strip.dragging && nearEdge()) render();
+  }
+
+  // لمس و ترک‌پد را خود مرورگر جابه‌جا می‌کند؛ این فقط برای کشیدن با ماوس است
+  function dragWithMouse(el) {
+    let from = null;
+    let speed = 0;
+    let last = null;
+    let dragged = false;
+    el.addEventListener('pointerdown', (event) => {
+      dragged = false;
+      if (event.pointerType !== 'mouse' || event.button !== 0) return;
+      from = { x: event.clientX, left: el.scrollLeft };
+      last = { x: event.clientX, at: event.timeStamp };
+      speed = 0;
+    });
+    el.addEventListener('pointermove', (event) => {
+      if (!from) return;
+      const moved = event.clientX - from.x;
+      if (!strip.dragging) {
+        if (Math.abs(moved) < 6) return; // لرزش دست هنگام کلیک
+        strip.dragging = dragged = true;
+        el.setPointerCapture(event.pointerId);
+        el.classList.add('dragging');
+      }
+      el.scrollLeft = from.left - moved;
+      const time = event.timeStamp - last.at;
+      if (time > 0) speed = (event.clientX - last.x) / time;
+      last = { x: event.clientX, at: event.timeStamp };
+    });
+    const end = (event) => {
+      if (!from) return;
+      from = null;
+      if (!strip.dragging) return;
+      strip.dragging = false;
+      el.classList.remove('dragging');
+      if (event.timeStamp - last.at > 80) speed = 0;
+      // کمی ادامه‌ی حرکت، و ایستادن روی مرز یک روز
+      const step = stripStep();
+      const target = Math.round((el.scrollLeft - speed * 200) / step) * step;
+      const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      el.scrollTo({ left: target, behavior: calm ? 'auto' : 'smooth' });
+      strip.movedAt = Date.now();
+    };
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+    // رها کردن پس از کشیدن، انتخاب روز نیست
+    el.addEventListener('click', (event) => {
+      if (dragged) { event.stopPropagation(); event.preventDefault(); }
+      dragged = false;
+    }, true);
+  }
+
   function weekStrip() {
-    const start = J.addDays(state.date, -J.weekdayIndex(state.date));
-    const boxes = Array.from({ length: 7 }, (_, i) => {
-      const iso = J.addDays(start, i);
-      const count = activeOn(iso).length;
+    aimStrip();
+    const counts = new Map();
+    for (const c of Store.all()) if (!c.cancelled) counts.set(c.date, (counts.get(c.date) || 0) + 1);
+    const selectedWeek = weekStart(state.date);
+    const boxes = Array.from({ length: STRIP_DAYS }, (_, i) => {
+      const iso = J.addDays(strip.from, i);
+      const count = counts.get(iso) || 0;
       const { jm, jd } = J.toJalali(iso);
       return h('button', {
         type: 'button',
         class: ['daybox', iso === state.date && 'selected', iso === state.today && 'today'].filter(Boolean).join(' '),
+        'data-date': iso,
+        // با کلید Tab فقط از هفته‌ی انتخاب‌شده می‌گذریم، نه از یک سال
+        tabindex: weekStart(iso) === selectedWeek ? null : '-1',
         'aria-pressed': String(iso === state.date),
         'aria-label': `${J.formatLong(iso)}، ${countText(count)}`,
         onclick: () => goToDate(iso),
       },
-        h('span', { class: 'daybox-name' }, iso === state.today ? 'امروز' : J.WEEKDAYS[i]),
-        h('span', { class: 'daybox-short' }, ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'][i]),
+        h('span', { class: 'daybox-name' }, iso === state.today ? 'امروز' : J.WEEKDAYS[i % 7]),
+        h('span', { class: 'daybox-short' }, ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'][i % 7]),
         h('span', { class: 'daybox-num' }, J.faDigits(jd)),
         h('span', { class: 'daybox-month' }, J.MONTHS[jm - 1]),
         h('span', { class: count ? 'daybox-count' : 'daybox-count none' }, count ? `${J.faDigits(count)} عمل` : '—'));
     });
+    strip.el = h('div', { class: 'strip', onscroll: stripScrolled, ondragstart: (event) => event.preventDefault() }, boxes);
+    dragWithMouse(strip.el);
 
     return h('div', { class: 'strip-row' },
       arrow('›', 'هفته‌ی قبل', () => goToDate(J.addDays(state.date, -7))),
-      h('div', { class: 'strip' }, boxes),
+      strip.el,
       arrow('‹', 'هفته‌ی بعد', () => goToDate(J.addDays(state.date, 7))));
   }
 
@@ -174,7 +288,7 @@
           h('span', {}, `برای ${J.formatLong(state.date)}`))),
       weekStrip(),
       pageHead(J.formatLong(state.date), countText(activeOn(state.date).length),
-        state.date !== state.today && h('button', { type: 'button', onclick: () => goToDate(state.today) }, 'امروز'),
+        h('button', { type: 'button', id: 'go-today', onclick: () => goToDate(state.today) }, 'امروز'),
         h('button', { type: 'button', 'aria-expanded': String(state.pickerOpen), onclick: () => { state.pickerOpen = !state.pickerOpen; render(); } }, '📅 تقویم')),
       picker,
       h('div', { class: 'grid' },
@@ -306,6 +420,8 @@
     }
     PatientFile.close();
     $('view').replaceChildren({ day: dayView, week: weekView, admit: admitView, patients: patientsView }[state.view]());
+    if (state.view === 'day') placeStrip();
+    else strip.date = null;
   }
 
   /* ---------- فرم بیمار ---------- */
@@ -481,7 +597,19 @@
   });
 
   // تغییر در زبانه‌ی دیگر مرورگر، و عوض شدن روز
-  window.addEventListener('storage', () => { Store.reload(); render(); });
+  window.addEventListener('storage', () => { Store.reload(); refresh(); });
+
+  // تغییر رسیده از سرور؛ تا وقتی کاربر می‌نویسد یا نوار روزها را می‌کشد، صفحه دوباره کشیده نمی‌شود
+  let waiting = false;
+  function refresh() {
+    const active = document.activeElement;
+    const typing = $('view').contains(active) && ['INPUT', 'TEXTAREA'].includes(active.tagName) && active.type !== 'checkbox';
+    waiting = typing || (state.view === 'day' && stripMoving());
+    if (!waiting) render();
+  }
+  setInterval(() => { if (waiting) refresh(); }, 2000);
+  window.addEventListener('resize', placeStrip);
+
   setInterval(() => {
     const now = J.today();
     if (now === state.today) return;
@@ -490,5 +618,77 @@
     render();
   }, 60000);
 
-  render();
+  /* ---------- سرور ---------- */
+
+  $('storage-note').textContent = Store.remote
+    ? 'اطلاعات روی سرور نگه‌داری می‌شود. فایل پشتیبان فقط اطلاعات بیماران را دارد، نه عکس‌ها و PDFها.'
+    : 'اطلاعات فقط در همین مرورگر و روی همین دستگاه نگه‌داری می‌شود. عکس‌ها و PDFها در فایل پشتیبان نیستند.';
+
+  function syncNote({ pending, offline }) {
+    $('sync').hidden = !pending && !offline;
+    $('sync').textContent = !offline ? 'در حال ذخیره روی سرور…'
+      : pending ? `⚠ ارتباط با سرور قطع است؛ ${J.faDigits(pending)} تغییر هنوز فقط روی این دستگاه است`
+        : '⚠ ارتباط با سرور قطع است؛ اطلاعات ممکن است تازه نباشد';
+    $('sync').classList.toggle('bad', offline);
+  }
+
+  // داده‌هایی که پیش از آمدن سرور در این مرورگر ثبت شده‌اند
+  function offerMove() {
+    const count = Store.localCount();
+    if (!count) return;
+    const button = h('button', { type: 'button', onclick: move }, 'انتقال به سرور');
+    async function move() {
+      button.disabled = true;
+      try {
+        await Store.moveLocal(Files.moveToServer);
+        $('move-local').replaceChildren();
+        toast('همه‌ی اطلاعات این مرورگر به سرور منتقل شد');
+      } catch (e) {
+        button.disabled = false;
+        toast('انتقال کامل نشد؛ چیزی از دست نرفته است. دوباره امتحان کنید.');
+      }
+      render();
+    }
+    $('move-local').replaceChildren(h('div', { class: 'alert' },
+      h('span', {}, `${J.faDigits(count)} بیمار فقط در این مرورگر ثبت شده و هنوز روی سرور نیست`), button));
+  }
+
+  function start() {
+    if (!document.body.classList.contains('not-ready')) {
+      // نشست وسط کار تمام شده بود؛ صفحه‌ی باز و نوشته‌ها سر جایشان می‌مانند
+      Store.flush().then(Store.poll).catch(() => {});
+      return;
+    }
+    $('view').replaceChildren(h('p', { class: 'loading' }, 'در حال خواندن اطلاعات…'));
+    Store.ready().then(() => {
+      document.body.classList.remove('not-ready');
+      render();
+      offerMove();
+      $('logout').hidden = !Store.user(); // وقتی ورود روی سرور خاموش است نامی هم نیست
+      $('logout').textContent = `خروج (${Store.user()})`;
+    }, (e) => {
+      if (e.status === 401) return; // صفحه‌ی ورود باز شده و پس از ورود دوباره به این‌جا می‌آید
+      $('view').replaceChildren(h('div', { class: 'alert', role: 'alert' },
+        h('span', {}, 'ارتباط با سرور برقرار نشد؛ فهرست بیماران در دسترس نیست.'),
+        h('button', { type: 'button', onclick: start }, 'تلاش دوباره')));
+    });
+  }
+
+  Store.listen({
+    onChange: refresh,
+    onSync: syncNote,
+    onLogin: () => window.Login.show(start),
+    onRejected: () => toast('یک تغییر ثبت نشد؛ شاید این بیمار روی دستگاه دیگری حذف شده باشد.'),
+  });
+  $('logout').addEventListener('click', async () => {
+    try {
+      await Store.logout();
+    } catch (e) {
+      if (e.status !== 401) toast('خروج انجام نشد؛ ارتباط با سرور را بررسی کنید.');
+      return;
+    }
+    location.reload(); // چیزی از بیماران در حافظه‌ی صفحه نماند
+  });
+  document.body.classList.add('not-ready');
+  start();
 })();

@@ -1,4 +1,4 @@
-/* فایل‌های بیمار (PDF و عکس) در IndexedDB همین مرورگر.
+/* فایل‌های بیمار (PDF و عکس) روی سرور؛ در پیوند آزمایشی در IndexedDB همین مرورگر.
    هر فایل یک‌بار ذخیره می‌شود و هر صفحه‌ی آن یک رکورد جدا دارد. */
 (function () {
   'use strict';
@@ -38,10 +38,65 @@
 
   const read = async (store) => (await open()).transaction(store).objectStore(store);
 
-  async function pages(caseId) {
-    const list = await done((await read('pages')).index('caseId').getAll(caseId));
-    return list.sort((a, b) => a.order - b.order);
-  }
+  // نگه‌داری در مرورگر: پیوند آزمایشی، و خواندن داده‌های قدیمی برای انتقال به سرور
+  const local = {
+    async pages(caseId) {
+      const list = await done((await read('pages')).index('caseId').getAll(caseId));
+      return list.sort((a, b) => a.order - b.order);
+    },
+    blob: async (fileId) => (await done((await read('files')).get(fileId))).blob,
+    hasPages: async (caseId) => (await local.pages(caseId)).length > 0,
+    add: (file, pageList, blob) => write((files, pageStore) => {
+      files.put({ ...file, blob });
+      pageList.forEach((p) => pageStore.put(p));
+    }),
+    update: (page, changes) => write((files, pageStore) => pageStore.put({ ...page, ...changes })),
+    // اگر آخرین صفحه‌ی یک فایل حذف شود، خود فایل هم حذف می‌شود
+    async remove(page) {
+      const rest = (await local.pages(page.caseId)).filter((p) => p.fileId === page.fileId && p.id !== page.id);
+      await write((files, pageStore) => {
+        pageStore.delete(page.id);
+        if (!rest.length) files.delete(page.fileId);
+      });
+    },
+    async removeCase(caseId) {
+      const pageKeys = await done((await read('pages')).index('caseId').getAllKeys(caseId));
+      const fileKeys = await done((await read('files')).index('caseId').getAllKeys(caseId));
+      await write((files, pageStore) => {
+        pageKeys.forEach((k) => pageStore.delete(k));
+        fileKeys.forEach((k) => files.delete(k));
+      });
+    },
+  };
+
+  const api = (path, options) => window.Store.request(path, options);
+  const recent = new Map(); // چند فایل آخر، تا ورق زدن هر بار دانلود نشود
+
+  const remote = {
+    pages: async (caseId) => (await api(`cases/${caseId}/pages`)).json(),
+    async blob(fileId) {
+      const blob = recent.get(fileId) || await (await api(`files/${fileId}`)).blob();
+      recent.delete(fileId);
+      recent.set(fileId, blob);
+      if (recent.size > 5) recent.delete(recent.keys().next().value);
+      return blob;
+    },
+    hasPages: async (caseId) => window.Store.hasFiles(caseId),
+    // خط اول مشخصات است و پس از آن خود فایل می‌آید
+    async add(file, pageList, blob) {
+      await window.Store.flush(); // بیمار باید پیش از فایلش به سرور رسیده باشد
+      await api(`files/${file.id}`, { method: 'PUT', body: new Blob([`${JSON.stringify({ ...file, pages: pageList })}\n`, blob]) });
+      window.Store.poll();
+    },
+    update: (page, changes) => api(`pages/${page.id}`, { method: 'PATCH', body: JSON.stringify(changes) }),
+    async remove(page) {
+      await api(`pages/${page.id}`, { method: 'DELETE' });
+      window.Store.poll();
+    },
+    removeCase: async () => {}, // سرور با حذف بیمار، فایل‌هایش را هم حذف می‌کند
+  };
+
+  const backend = window.Store.remote ? remote : local;
 
   /* ---------- PDF ---------- */
 
@@ -67,7 +122,7 @@
 
   function cachedPdf(fileId) {
     if (!documents.has(fileId)) {
-      const loading = read('files').then((s) => done(s.get(fileId))).then((f) => openPdf(f.blob));
+      const loading = backend.blob(fileId).then(openPdf);
       loading.catch(() => documents.delete(fileId));
       documents.set(fileId, loading);
     }
@@ -88,38 +143,29 @@
     } else {
       (await createImageBitmap(file)).close();
     }
-    navigator.storage?.persist?.().catch(() => {});
+    if (backend === local) navigator.storage?.persist?.().catch(() => {});
 
     const fileId = newId('f');
     const start = Date.now();
-    await write((files, pageStore) => {
-      files.put({ id: fileId, caseId, name: file.name, pdf: isPdf(file), blob: file });
-      for (let i = 0; i < count; i++) {
-        pageStore.put({ id: newId('p'), caseId, fileId, number: i + 1, pdf: isPdf(file), name: file.name, section, rotation: 0, order: start + i / 10000 });
-      }
-    });
+    const pageList = Array.from({ length: count }, (_, i) => (
+      { id: newId('p'), caseId, fileId, number: i + 1, pdf: isPdf(file), name: file.name, section, rotation: 0, order: start + i / 10000 }));
+    await backend.add({ id: fileId, caseId, name: file.name, pdf: isPdf(file) }, pageList, file);
     return count;
   }
 
-  const update = (page, changes) => write((files, pageStore) => pageStore.put({ ...page, ...changes }));
-
-  // اگر آخرین صفحه‌ی یک فایل حذف شود، خود فایل هم حذف می‌شود
   async function remove(page) {
-    const rest = (await pages(page.caseId)).filter((p) => p.fileId === page.fileId && p.id !== page.id);
-    await write((files, pageStore) => {
-      pageStore.delete(page.id);
-      if (!rest.length) files.delete(page.fileId);
-    });
-    if (!rest.length) documents.delete(page.fileId);
+    await backend.remove(page);
+    if (!(await backend.pages(page.caseId)).some((p) => p.fileId === page.fileId)) documents.delete(page.fileId);
   }
 
-  async function removeCase(caseId) {
-    const pageKeys = await done((await read('pages')).index('caseId').getAllKeys(caseId));
-    const fileKeys = await done((await read('files')).index('caseId').getAllKeys(caseId));
-    await write((files, pageStore) => {
-      pageKeys.forEach((k) => pageStore.delete(k));
-      fileKeys.forEach((k) => files.delete(k));
-    });
+  // فایل‌های یک بیمار را از این مرورگر به سرور می‌برد؛ تکرار آن بی‌خطر است
+  async function moveToServer(caseId) {
+    const groups = new Map();
+    for (const page of await local.pages(caseId)) groups.set(page.fileId, [...(groups.get(page.fileId) || []), page]);
+    const known = new Set((await remote.pages(caseId)).map((p) => p.fileId));
+    for (const [id, list] of groups) {
+      if (!known.has(id)) await remote.add({ id, caseId, name: list[0].name, pdf: list[0].pdf }, list, await local.blob(id));
+    }
   }
 
   /* ---------- نمایش ---------- */
@@ -138,8 +184,7 @@
       canvas.height = Math.round(viewport.height);
       await source.render({ canvas, canvasContext: context, viewport }).promise;
     } else {
-      const file = await done((await read('files')).get(page.fileId));
-      const bitmap = await createImageBitmap(file.blob);
+      const bitmap = await createImageBitmap(await backend.blob(page.fileId));
       const sideways = page.rotation % 180 !== 0;
       const scale = Math.min(width / (sideways ? bitmap.height : bitmap.width), 2);
       const w = bitmap.width * scale, ht = bitmap.height * scale;
@@ -153,5 +198,5 @@
     return canvas;
   }
 
-  window.Files = { pages, add, update, remove, removeCase, draw, isPdf };
+  window.Files = { pages: backend.pages, hasPages: backend.hasPages, add, update: backend.update, remove, removeCase: backend.removeCase, draw, isPdf, moveToServer };
 })();

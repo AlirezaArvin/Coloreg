@@ -33,7 +33,7 @@
     const button = h('button', { type: 'button', ...props }, children);
     if (item && RECORDED[stage.view]) {
       mark(button, RECORDED[stage.view](item));
-      if (stage.view === 'patient') Files.pages(item.id).then((pages) => { if (pages.length) mark(button, true); }, () => {});
+      if (stage.view === 'patient') Files.hasPages(item.id).then((yes) => { if (yes) mark(button, true); }, () => {});
     }
     return button;
   }

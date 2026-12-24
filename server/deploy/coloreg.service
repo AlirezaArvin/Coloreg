@@ -1,0 +1,19 @@
+# sudo cp server/deploy/coloreg.service /etc/systemd/system/ && sudo systemctl enable --now coloreg
+[Unit]
+Description=Colorectal surgery notebook
+After=network.target
+
+[Service]
+User=ubuntu
+WorkingDirectory=/home/ubuntu/coloreg
+ExecStart=/usr/bin/python3 server/app.py
+Environment=COLOREG_NAMES=localhost,127.0.0.1,coloreg.banyanic.ir
+Environment=PYTHONDONTWRITEBYTECODE=1
+Restart=always
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
