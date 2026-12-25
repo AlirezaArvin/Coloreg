@@ -146,7 +146,7 @@ h1, h2, h3, p { margin: 0; }
 
 dialog {
   width: min(460px, calc(100vw - 24px));
-  max-height: calc(100vh - 24px);
+  max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px);
   padding: 20px 24px;
   border: 0; border-radius: 16px;
   background: var(--bg); color: var(--ink);
@@ -269,13 +269,13 @@ textarea:focus { border-color: var(--accent); }
 .empty-pages { padding: 30px; border-radius: 14px; background: var(--soft-bg); color: var(--muted); text-align: center; }
 .loading { align-self: center; color: var(--muted); }
 
-dialog.full { width: 100vw; height: 100vh; max-width: 100vw; max-height: 100vh; margin: 0; padding: 0; border-radius: 0; background: #11161f; }
+dialog.full { width: 100vw; height: 100vh; height: 100dvh; max-width: 100vw; max-height: none; margin: 0; padding: 0; border-radius: 0; background: #11161f; }
 dialog.full[open] { display: flex; flex-direction: column; }
 .full-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding: 8px; color: #fff; }
 .full-bar button { min-height: 44px; min-width: 52px; color: var(--ink); }
 .full-bar button.primary { color: #fff; }
 .full-holder { flex: 1; overflow: auto; direction: ltr; text-align: center; }
-.full-holder canvas { display: block; margin: 0 auto; max-width: 100%; max-height: calc(100vh - 70px); }
+.full-holder canvas { display: block; margin: 0 auto; max-width: 100%; max-height: calc(100vh - 70px); max-height: calc(100dvh - 70px); }
 .full-holder .loading { color: #c7cfdd; }
 
 /* گزارش عمل */
@@ -397,7 +397,7 @@ dialog.login[open] { display: flex; }
 /* خروجی */
 .export-box { margin-top: 18px; text-align: center; }
 button.export { min-height: 52px; min-width: min(320px, 100%); font-size: 1.1rem; }
-dialog.export-dialog { width: min(820px, 96vw); max-width: 96vw; max-height: 94vh; padding: 0 14px 14px; background: var(--soft-bg); }
+dialog.export-dialog { width: min(820px, 96vw); max-width: 96vw; max-height: 94vh; max-height: 94dvh; padding: 0 14px 14px; background: var(--soft-bg); }
 .export-bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 12px 0; background: var(--soft-bg); }
 .export-bar button { min-height: 46px; }
 .export-dialog .hint { margin-bottom: 8px; text-align: center; }
