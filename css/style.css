@@ -159,7 +159,7 @@ dialog input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); bo
 dialog input:focus { border-color: var(--accent); }
 dialog input[dir="ltr"] { text-align: right; }
 .leveled { border-inline-start: 6px solid var(--level); }
-.level-chip, .week-item .level-chip { align-self: flex-start; padding: 0 10px; border-radius: 1em; background: var(--level); color: #fff; text-shadow: 0 0 2px rgba(0, 0, 0, .45); font-size: .8rem; font-weight: 600; }
+.level-chip { align-self: flex-start; padding: 0 10px; border-radius: 1em; background: var(--level); color: #fff; text-shadow: 0 0 2px rgba(0, 0, 0, .45); font-size: .8rem; font-weight: 600; }
 .other-date { font-size: .88rem; }
 .by-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 14px; }
 .by-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

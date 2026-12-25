@@ -280,9 +280,9 @@
   const cardClass = (base, c) => [base, c.cancelled && 'cancelled', levelColor(c) && `leveled ${levelColor(c)}`].filter(Boolean).join(' ');
   const levelChip = (c) => levelColor(c) && h('span', { class: 'level-chip', title: 'سختی جراحی' }, c.difficulty);
   // تاریخی که دفتر بر پایه‌ی آن چیده نشده است
-  const otherDate = (c, format) => {
+  const otherDate = (c) => {
     const other = state.by === 'date' ? 'admitDate' : 'date';
-    return c[other] && h('span', { class: 'other-date' }, `${BY[other].noun}: ${format(c[other])}`);
+    return c[other] && h('span', { class: 'other-date' }, `${BY[other].noun}: ${J.formatLong(c[other])}`);
   };
 
   function patientBox(c, number) {
@@ -295,7 +295,7 @@
       h('p', { class: 'surgery' }, c.type),
       levelChip(c),
       h('p', { class: 'disease' }, c.disease),
-      otherDate(c, J.formatLong),
+      otherDate(c),
       phoneLink(c.phone),
       Store.can('file') && h('button', { type: 'button', class: 'open-file', onclick: () => openFile(c.id) }, '📂 پرونده‌ی بیمار'),
       Store.can('report') && h('button', { type: 'button', class: 'open-file', onclick: () => openReport(c.id) }, '📝 گزارش عمل'),
@@ -347,9 +347,7 @@
         Store.can('register') && h('button', { type: 'button', class: 'add', title: 'بیمار جدید در این روز', 'aria-label': `بیمار جدید در ${J.formatLong(iso)}`, onclick: () => openForm(null, iso) }, '＋')),
       list.map((c) => h('button', { type: 'button', class: cardClass('week-item', c), onclick: () => openFirst(c.id) },
         h('strong', {}, c.name),
-        h('span', {}, c.type),
-        levelChip(c),
-        otherDate(c, J.formatShort))));
+        h('span', {}, c.type))));
   }
 
   function weekView() {
