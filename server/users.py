@@ -1,4 +1,6 @@
-"""Accounts: python3 server/users.py list | add NAME | password NAME | remove NAME
+"""Accounts: python3 server/users.py list | add NAME ROLE | role NAME ROLE | password NAME | remove NAME
+
+ROLE is attending, resident, intern or admin. An admin can do all of this in the browser too, at /admin.html
 
 add and password ask for the password (or read it from standard input).
 Changing a password or removing an account signs that person out everywhere.
@@ -6,6 +8,7 @@ Changing a password or removing an account signs that person out everywhere.
 import getpass
 import hashlib
 import hmac
+import json
 import os
 import re
 import secrets
@@ -13,6 +16,7 @@ import sys
 import threading
 import time
 
+import access
 import db as store
 from db import Problem
 
@@ -84,18 +88,19 @@ def login(name, password, address):
 
 
 def session_user(token):
-    """The name of the signed-in user, or None."""
+    """The signed-in user as {name, role, access}, or None."""
     if not token:
         return None
     now, key = time.time(), token_hash(token)
     db = store.connect()
     try:
-        row = db.execute('SELECT user, created_at, seen_at FROM sessions WHERE token = ?', (key,)).fetchone()
+        row = db.execute('SELECT s.user, s.created_at, s.seen_at, u.role, u.overrides FROM sessions s JOIN users u ON u.name = s.user '
+                         'WHERE s.token = ?', (key,)).fetchone()
         if not row or now - row['seen_at'] > IDLE or now - row['created_at'] > LONGEST:
             return None
         if now - row['seen_at'] > 300:
             db.execute('UPDATE sessions SET seen_at = ? WHERE token = ?', (now, key))
-        return row['user']
+        return {'name': row['user'], 'role': row['role'], 'access': access.effective(db, row['role'], json.loads(row['overrides']))}
     finally:
         db.close()
 
@@ -106,10 +111,10 @@ def logout(token):
             db.execute('DELETE FROM sessions WHERE token = ?', (token_hash(token),))
 
 
-def count():
+def has_admin():
     db = store.connect()
     try:
-        return db.execute('SELECT count(*) FROM users').fetchone()[0]
+        return db.execute('SELECT 1 FROM users WHERE role = ?', (access.ADMIN,)).fetchone() is not None
     finally:
         db.close()
 
@@ -126,35 +131,101 @@ def ask_password():
     return password
 
 
+def save_password(db, name, password, role=None):
+    """Add an account (role given) or change a password. Signs that person out everywhere."""
+    salt = secrets.token_bytes(16)
+    digest = hash_password(password, salt)
+    db.execute('DELETE FROM sessions WHERE user = ?', (name,))
+    if role:
+        db.execute('INSERT INTO users (name, salt, hash, role) VALUES (?, ?, ?, ?)', (name, salt, digest, role))
+    else:
+        db.execute('UPDATE users SET salt = ?, hash = ? WHERE name = ?', (salt, digest, name))
+
+
+def exists(db, name):
+    return db.execute('SELECT 1 FROM users WHERE name = ?', (name,)).fetchone() is not None
+
+
+# ---------- the admin panel ----------
+
+def check_password(password):
+    if not isinstance(password, str) or not MIN_LENGTH <= len(password) <= 200:
+        raise Problem(400, 'bad password')
+    return password
+
+
+def listing():
+    db = store.connect()
+    try:
+        people = [{'name': r['name'], 'role': r['role'], 'overrides': json.loads(r['overrides'])}
+                  for r in db.execute('SELECT name, role, overrides FROM users ORDER BY name')]
+        return {'users': people, 'groups': access.groups(db)}
+    finally:
+        db.close()
+
+
+def create(body):
+    name = body.get('name')
+    name = name.strip().lower() if isinstance(name, str) else ''
+    if not NAME.fullmatch(name):
+        raise Problem(400, 'bad name')
+    role, password = access.check_role(body.get('role')), check_password(body.get('password'))
+    with store.write() as db:
+        if exists(db, name):
+            raise Problem(409, 'name is taken')
+        save_password(db, name, password, role)
+
+
+def change(name, body, admin):
+    """Any of role, overrides and password. Admins cannot change their own role, so one always remains."""
+    if 'role' in body and name == admin:
+        raise Problem(409, 'own account')
+    with store.write() as db:
+        if not exists(db, name):
+            raise Problem(404, 'not found')
+        if 'role' in body:
+            db.execute("UPDATE users SET role = ?, overrides = '{}' WHERE name = ?", (access.check_role(body['role']), name))
+        if 'overrides' in body:
+            db.execute('UPDATE users SET overrides = ? WHERE name = ?', (json.dumps(access.check_overrides(body['overrides'])), name))
+        if 'password' in body:
+            save_password(db, name, check_password(body['password']))
+
+
+def remove(name, admin):
+    if name == admin:
+        raise Problem(409, 'own account')
+    with store.write() as db:
+        if not db.execute('DELETE FROM users WHERE name = ?', (name,)).rowcount:
+            raise Problem(404, 'not found')
+
+
+# ---------- the command line ----------
+
 def main():
     os.umask(0o077)
     command, *rest = sys.argv[1:] or ['help']
     name = rest[0].strip().lower() if rest else ''
-    if command not in ('list', 'add', 'password', 'remove') or (command != 'list' and not NAME.fullmatch(name)):
+    role = rest[1] if len(rest) > 1 else None
+    if (command not in ('list', 'add', 'password', 'role', 'remove') or (command != 'list' and not NAME.fullmatch(name))
+            or (command in ('add', 'role') and role not in access.ROLES)):
         sys.exit(__doc__)
     store.prepare()
     if command == 'list':
-        db = store.connect()
-        print('\n'.join(r['name'] for r in db.execute('SELECT name FROM users ORDER BY name')) or 'No accounts yet')
+        print('\n'.join(f"{u['name']}  ({u['role']})" for u in listing()['users']) or 'No accounts yet')
         return
-    if command == 'remove':
-        with store.write() as db:
-            if not db.execute('DELETE FROM users WHERE name = ?', (name,)).rowcount:
-                sys.exit(f'No account named {name}')
-        print(f'Removed {name}')
-        return
-    password, salt = ask_password(), secrets.token_bytes(16)
-    digest = hash_password(password, salt)
+    password = ask_password() if command in ('add', 'password') else None
     with store.write() as db:
-        exists = db.execute('SELECT 1 FROM users WHERE name = ?', (name,)).fetchone()
-        if command == 'add' and exists:
+        if command == 'add' and exists(db, name):
             sys.exit(f'{name} already exists')
-        if command == 'password' and not exists:
+        if command != 'add' and not exists(db, name):
             sys.exit(f'No account named {name}')
-        db.execute('DELETE FROM sessions WHERE user = ?', (name,))
-        db.execute('INSERT INTO users VALUES (?, ?, ?) ON CONFLICT(name) DO UPDATE SET salt = excluded.salt, hash = excluded.hash',
-                   (name, salt, digest))
-    print(f'Saved {name}')
+        if command == 'remove':
+            db.execute('DELETE FROM users WHERE name = ?', (name,))
+        elif command == 'role':
+            db.execute("UPDATE users SET role = ?, overrides = '{}' WHERE name = ?", (role, name))
+        else:
+            save_password(db, name, password, role)
+    print(f'Removed {name}' if command == 'remove' else f'Saved {name}')
 
 
 if __name__ == '__main__':

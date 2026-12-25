@@ -59,7 +59,7 @@ h1, h2, h3, p { margin: 0; }
   background: var(--warn-soft); color: var(--warn); font-weight: 600;
 }
 
-.tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 16px 0; padding: 4px; border-radius: 14px; background: var(--soft-bg); }
+.tabs { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; margin: 16px 0; padding: 4px; border-radius: 14px; background: var(--soft-bg); }
 .tabs button { border: 0; background: none; padding: 9px; color: var(--muted); }
 .tabs button[aria-current] { background: var(--bg); color: var(--accent); font-weight: 700; box-shadow: 0 1px 4px rgba(31, 42, 61, .12); }
 .badge { display: inline-block; min-width: 1.6em; padding: 0 6px; border-radius: 1em; background: var(--accent); color: #fff; font-size: .8rem; }
@@ -70,6 +70,8 @@ h1, h2, h3, p { margin: 0; }
 .strip::-webkit-scrollbar { display: none; }
 .strip.dragging, .strip.dragging .daybox { cursor: grabbing; user-select: none; }
 @media (pointer: coarse) { .strip { scroll-snap-type: x mandatory; } }
+/* در متن راست‌به‌چپ مرورگر این پیکان‌ها را برعکس می‌کشد */
+.arrow, .picker-head .nav { direction: ltr; }
 .arrow { flex: none; padding: 4px 11px; font-size: 1.2rem; color: var(--muted); }
 .daybox { flex: 0 0 calc((100% - 6 * var(--gap)) / 7); scroll-snap-align: start; user-select: none; display: flex; flex-direction: column; align-items: center; min-width: 0; padding: 8px 2px; line-height: 1.4; }
 .daybox-name, .daybox-month { font-size: .75rem; color: var(--muted); white-space: nowrap; }
@@ -156,6 +158,27 @@ dialog label { display: block; margin: 10px 0 2px; font-weight: 600; }
 dialog input { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
 dialog input:focus { border-color: var(--accent); }
 dialog input[dir="ltr"] { text-align: right; }
+.leveled { border-inline-start: 6px solid var(--level); }
+.level-chip, .week-item .level-chip { align-self: flex-start; padding: 0 10px; border-radius: 1em; background: var(--level); color: #fff; text-shadow: 0 0 2px rgba(0, 0, 0, .45); font-size: .8rem; font-weight: 600; }
+.other-date { font-size: .88rem; }
+.by-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 14px; }
+.by-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.by-switch span { color: var(--muted); font-size: .9rem; }
+.by-switch button[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+.cancelled .level-chip { opacity: .55; }
+.cancelled .other-date { text-decoration: line-through; color: var(--muted); }
+.field-label { margin: 10px 0 2px; font-weight: 600; }
+.levels { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.levels .level { position: relative; margin: 0; }
+.level input { position: absolute; inset: 0; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.level span { display: grid; place-items: center; min-height: 44px; padding: 4px; border: 2px solid var(--level); border-radius: 10px; background: color-mix(in srgb, var(--level) 14%, #fff); font-size: .9rem; white-space: nowrap; }
+.level input:checked + span { background: var(--level); color: #fff; text-shadow: 0 0 2px rgba(0, 0, 0, .45); font-weight: 700; box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--level); }
+.level input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 5px; }
+.level.extreme, .leveled.extreme { --level: #d32f2f; }
+.level.heavy, .leveled.heavy { --level: #f57c00; }
+.level.medium, .leveled.medium { --level: #fbc02d; }
+.level.light, .leveled.light { --level: #43a047; }
+@media (max-width: 420px) { .levels { grid-template-columns: repeat(2, 1fr); } }
 .field-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .field-row input { flex: 1 1 100px; min-width: 0; }
 .daybox-short { display: none; font-size: .75rem; color: var(--muted); }
@@ -163,6 +186,7 @@ dialog input[dir="ltr"] { text-align: right; }
 @media (max-width: 480px) {
   .daybox-name { display: none; }
   .daybox-short { display: block; }
+  .daybox .wide-only { display: none; }
 }
 .field-row button { flex: none; }
 .voice-bar { display: flex; align-items: center; gap: 14px; width: 100%; margin-bottom: 14px; padding: 12px 16px; border-radius: 16px; background: var(--accent-soft); text-align: start; }
@@ -191,7 +215,7 @@ dialog input[dir="ltr"] { text-align: right; }
 footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px 14px; margin-top: 28px; color: var(--muted); font-size: .82rem; }
 
 /* پرونده‌ی بیمار */
-body.in-file .top, body.in-file .tabs, body.in-file footer { display: none; }
+body.in-file .top, body.in-file footer { display: none; }
 .open-file { width: 100%; margin-top: 8px; border-color: var(--accent); background: var(--accent-soft); color: var(--accent); font-weight: 700; }
 button.who { text-align: start; }
 button:disabled { opacity: .35; cursor: default; }
@@ -276,11 +300,14 @@ dialog.full[open] { display: flex; flex-direction: column; }
 .review-row strong { white-space: pre-line; overflow-wrap: anywhere; }
 
 /* نوار مرحله‌ها و فهرست بیماران */
-.stages { position: sticky; top: 0; z-index: 5; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-width: 900px; margin: 0 auto 14px; padding: 8px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
+.stages { position: sticky; top: 0; z-index: 5; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 6px; max-width: 900px; margin: 0 auto 14px; padding: 8px 0; background: var(--bg); border-bottom: 1px solid var(--line); }
 .stages button { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 48px; padding: 4px 6px; font-weight: 600; line-height: 1.3; }
 .stages button[aria-current] { background: var(--accent); border-color: var(--accent); color: #fff; }
 .stage-num { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: .85rem; }
-.stages button.done::after { content: '✓'; position: absolute; top: 2px; inset-inline-end: 6px; font-size: .75rem; }
+.stages button[aria-current] .badge { background: #fff; color: var(--accent); }
+.patient-tabs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); max-width: 900px; margin: 0 auto 14px; }
+.patient-tabs button { min-height: 44px; }
+.patient-tabs button.done::after { content: ' ✓'; }
 .search { width: 100%; min-height: 46px; margin-bottom: 10px; padding: 8px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); font: inherit; }
 .patient-list { list-style: none; margin: 0; padding: 0; }
 .patient-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; }
@@ -305,6 +332,39 @@ body.no-voice .record, body.no-voice .voice-bar, body.no-voice .voice-box, body.
 body.not-ready .stages, body.not-ready .top button, body.not-ready .tabs, body.not-ready footer { display: none; }
 #sync { position: fixed; pointer-events: none; inset-block-end: 8px; inset-inline-start: 8px; z-index: 5; padding: 6px 12px; border-radius: 999px; background: var(--soft-bg); color: var(--muted); font-size: .82rem; box-shadow: 0 1px 6px rgba(31, 42, 61, .18); }
 #sync.bad { background: #b42318; color: #fff; font-weight: 700; }
+
+/* فقط دیدن */
+.view-only .record, .view-only .voice-box { display: none; }
+.view-only .choice:disabled { cursor: default; opacity: 1; }
+.view-only .choice:disabled:not([aria-pressed="true"]) { color: var(--muted); }
+.view-only input[readonly], .view-only textarea[readonly] { background: var(--soft-bg); }
+
+/* مدیریت کاربران */
+.admin section { margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; }
+.admin h2 { font-size: 1.2rem; }
+.admin label { font-weight: 600; }
+.admin input:not([type="checkbox"]), .admin select { min-height: 42px; padding: 6px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); font: inherit; }
+.admin input[dir="ltr"] { text-align: left; }
+.new-user { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; margin-top: 8px; }
+.new-user label { display: flex; flex-direction: column; gap: 2px; }
+.new-user button { min-height: 42px; }
+.user-row { margin-top: 10px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 14px; }
+.user-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.user-head > strong { flex: 1 1 140px; font-size: 1.05rem; overflow-wrap: anywhere; }
+.user-head .danger { margin-inline-start: 0; }
+.exceptions { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 8px 16px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+.exceptions label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 400; }
+.exceptions label.changed { font-weight: 700; }
+.exceptions select { flex: none; width: 190px; }
+.admin main[inert] { opacity: .6; }
+.exceptions .hint { grid-column: 1 / -1; }
+.access-table { width: 100%; margin-top: 8px; border-collapse: collapse; }
+.access-table th, .access-table td { padding: 8px 4px; border-bottom: 1px solid var(--line); text-align: center; }
+.access-table th:first-child { text-align: start; font-weight: 500; }
+.access-table tr.sub th:first-child { padding-inline-start: 22px; color: var(--muted); }
+.access-table input { width: 22px; height: 22px; accent-color: var(--accent); }
+dialog.password form { display: grid; gap: 8px; }
+dialog.password input { text-align: left; }
 
 /* ورود */
 body.locked > :not(dialog.login) { display: none !important; }

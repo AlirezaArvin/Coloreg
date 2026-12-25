@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS pages (
   id TEXT PRIMARY KEY, file_id TEXT NOT NULL REFERENCES files(id) ON DELETE CASCADE,
   case_id TEXT NOT NULL REFERENCES cases(id) ON DELETE CASCADE,
   number INTEGER NOT NULL, section TEXT NOT NULL, rotation INTEGER NOT NULL, ord REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, salt BLOB NOT NULL, hash BLOB NOT NULL);
+CREATE TABLE IF NOT EXISTS users (
+  name TEXT PRIMARY KEY, salt BLOB NOT NULL, hash BLOB NOT NULL, role TEXT NOT NULL, overrides TEXT NOT NULL DEFAULT '{}');
+CREATE TABLE IF NOT EXISTS group_access (role TEXT PRIMARY KEY, permissions TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY, user TEXT NOT NULL REFERENCES users(name) ON DELETE CASCADE,
   created_at REAL NOT NULL, seen_at REAL NOT NULL);
@@ -49,8 +51,16 @@ def prepare():
         folder.mkdir(parents=True, exist_ok=True, mode=0o700)
     db = connect()
     db.execute('PRAGMA journal_mode = WAL')
-    db.executescript(SCHEMA)
+    update_schema(db)
     db.close()
+
+
+def update_schema(db):
+    db.executescript(SCHEMA)
+    if 'role' not in {r[1] for r in db.execute('PRAGMA table_info(users)')}:
+        # accounts from before there were groups could do everything, and still can
+        db.execute("ALTER TABLE users ADD COLUMN overrides TEXT NOT NULL DEFAULT '{}'")
+        db.execute("ALTER TABLE users ADD COLUMN role TEXT NOT NULL DEFAULT 'attending'")
 
 
 def connect():

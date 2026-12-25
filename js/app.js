@@ -24,9 +24,15 @@
     'پولیپوز آدنوماتوز فامیلی (FAP)', 'پرولاپس رکتوم', 'ولولوس',
   ];
 
-  const state = { view: 'day', date: J.today(), today: J.today(), pickerOpen: false, editing: null, home: 'day', pick: null, query: '' };
+  // by: دفتر بر پایه‌ی کدام تاریخ چیده شود؛ با هر بار باز شدن برنامه، تاریخ جراحی است
+  const state = { view: 'day', by: 'date', date: J.today(), today: J.today(), pickerOpen: false, editing: null, home: 'day', query: '' };
 
   const activeOn = (iso) => Store.onDate(iso).filter((c) => !c.cancelled);
+
+  // روزانه و هفتگی: بیماران یک روز بر پایه‌ی تاریخ انتخاب‌شده (پذیرش همیشه بر پایه‌ی تاریخ جراحی است)
+  const BY = { date: { label: 'تاریخ جراحی', noun: 'جراحی', short: 'عمل' }, admitDate: { label: 'تاریخ بستری', noun: 'بستری', short: 'بستری' } };
+  const shownOn = (iso) => Store.all().filter((c) => c[state.by] === iso);
+  const countOn = (iso) => shownOn(iso).filter((c) => !c.cancelled).length;
 
   const notAdmitted = () => ADMIT_DAYS.flatMap(([n]) => activeOn(J.addDays(state.today, n))).filter((c) => !c.admittedAt);
 
@@ -52,7 +58,7 @@
     return true;
   }
 
-  /* صفحه‌های دفتر (روزانه، هفتگی، پذیرش، بیماران) و سه مرحله‌ی هر بیمار */
+  /* دفتر (روزانه، هفتگی)، لیست بیماران، پذیرش، و سه صفحه‌ی هر بیمار */
   const PATIENT_VIEWS = ['patient', 'report', 'followup'];
 
   // صفحه‌ی بیمار تمام صفحه را می‌گیرد تا چیز دیگری حواس را پرت نکند؛ «بازگشت» به دفتر برمی‌گردد
@@ -60,7 +66,6 @@
     if (!PATIENT_VIEWS.includes(state.view)) state.home = state.view;
     state.patientId = id;
     state.view = view;
-    state.pick = null;
     render();
     window.scrollTo(0, 0);
   }
@@ -74,17 +79,19 @@
     render();
   }
 
-  // نوار مرحله‌ها: در صفحه‌ی بیمار به همان بیمار می‌رود، در دفتر اول بیمار انتخاب می‌شود
-  function selectStage(view) {
+  // از دفتر: اولین صفحه‌ای از بیمار که این کاربر می‌بیند
+  function openFirst(id) {
+    const [view] = Stages.views();
+    if (view) openStage(view, id);
+  }
+
+  function selectMenu(view) {
     const open = PATIENT_VIEWS.includes(state.view) && Store.get(state.patientId);
     if (view === 'day') {
-      if (open) goToDate(open.date);
+      if (open) goToDate(open[state.by] || open.date);
       else goToDate(state.date);
-    } else if (open) {
-      openStage(view, open.id);
     } else {
-      state.view = 'patients';
-      state.pick = view;
+      state.view = view;
       render();
     }
     window.scrollTo(0, 0);
@@ -102,7 +109,24 @@
 
   const phoneLink = (phone) => h('a', { class: 'phone', href: `tel:${phone.replace(/[^\d+]/g, '')}`, dir: 'ltr' }, J.faDigits(phone));
 
-  const countText = (n) => (n ? `${J.faDigits(n)} جراحی` : 'بدون جراحی');
+  const countText = (n) => (n ? `${J.faDigits(n)} ${BY[state.by].noun}` : `بدون ${BY[state.by].noun}`);
+
+  function bySwitch() {
+    const choose = (by) => {
+      state.by = by;
+      render();
+      document.querySelector(`.by-switch [data-by="${by}"]`)?.focus();
+    };
+    // بیمارانی که تاریخ بستری ندارند در این حالت دیده نمی‌شوند
+    const missing = state.by === 'admitDate' ? Store.all().filter((c) => !c.cancelled && !c.admitDate && c.date >= state.today).length : 0;
+    return h('div', { class: 'by-row' },
+      h('div', { class: 'by-switch', role: 'group', 'aria-label': 'نمایش بر اساس' },
+        h('span', {}, 'نمایش بر اساس:'),
+        Object.entries(BY).map(([by, { label }]) => h('button', {
+          type: 'button', 'data-by': by, 'aria-pressed': String(by === state.by), onclick: () => choose(by),
+        }, label))),
+      missing > 0 && h('p', { class: 'hint' }, `${J.faDigits(missing)} بیمار با جراحی پیش رو تاریخ بستری ندارد و این‌جا دیده نمی‌شود.`));
+  }
 
   const arrow = (label, title, onclick) => h('button', { type: 'button', class: 'arrow', title, 'aria-label': title, onclick }, label);
 
@@ -220,7 +244,7 @@
   function weekStrip() {
     aimStrip();
     const counts = new Map();
-    for (const c of Store.all()) if (!c.cancelled) counts.set(c.date, (counts.get(c.date) || 0) + 1);
+    for (const c of Store.all()) if (!c.cancelled) counts.set(c[state.by], (counts.get(c[state.by]) || 0) + 1);
     const selectedWeek = weekStart(state.date);
     const boxes = Array.from({ length: STRIP_DAYS }, (_, i) => {
       const iso = J.addDays(strip.from, i);
@@ -240,7 +264,7 @@
         h('span', { class: 'daybox-short' }, ['ش', 'ی', 'د', 'س', 'چ', 'پ', 'ج'][i % 7]),
         h('span', { class: 'daybox-num' }, J.faDigits(jd)),
         h('span', { class: 'daybox-month' }, J.MONTHS[jm - 1]),
-        h('span', { class: count ? 'daybox-count' : 'daybox-count none' }, count ? `${J.faDigits(count)} عمل` : '—'));
+        h('span', { class: count ? 'daybox-count' : 'daybox-count none' }, count ? [J.faDigits(count), h('span', { class: state.by === 'date' ? null : 'wide-only' }, ` ${BY[state.by].short}`)] : '—'));
     });
     strip.el = h('div', { class: 'strip', onscroll: stripScrolled, ondragstart: (event) => event.preventDefault() }, boxes);
     dragWithMouse(strip.el);
@@ -251,20 +275,32 @@
       arrow('‹', 'هفته‌ی بعد', () => goToDate(J.addDays(state.date, 7))));
   }
 
+  // رنگ هر درجه‌ی سختی همان رنگ دکمه‌اش در فرم بیمار است
+  const levelColor = (c) => [...document.querySelectorAll('.level input')].find((r) => r.value === c.difficulty)?.dataset.color;
+  const cardClass = (base, c) => [base, c.cancelled && 'cancelled', levelColor(c) && `leveled ${levelColor(c)}`].filter(Boolean).join(' ');
+  const levelChip = (c) => levelColor(c) && h('span', { class: 'level-chip', title: 'سختی جراحی' }, c.difficulty);
+  // تاریخی که دفتر بر پایه‌ی آن چیده نشده است
+  const otherDate = (c, format) => {
+    const other = state.by === 'date' ? 'admitDate' : 'date';
+    return c[other] && h('span', { class: 'other-date' }, `${BY[other].noun}: ${format(c[other])}`);
+  };
+
   function patientBox(c, number) {
-    return h('article', { class: c.cancelled ? 'patient cancelled' : 'patient' },
+    return h('article', { class: cardClass('patient', c) },
       h('div', { class: 'patient-top' },
         h('span', { class: 'num' }, J.faDigits(number)),
         h('h3', {}, c.name),
         c.cancelled && h('span', { class: 'chip off' }, 'لغو شد'),
         !c.cancelled && c.admittedAt && h('span', { class: 'chip ok' }, '✓ بستری شد')),
       h('p', { class: 'surgery' }, c.type),
+      levelChip(c),
       h('p', { class: 'disease' }, c.disease),
+      otherDate(c, J.formatLong),
       phoneLink(c.phone),
-      h('button', { type: 'button', class: 'open-file', onclick: () => openFile(c.id) }, '📂 پرونده‌ی بیمار'),
-      h('button', { type: 'button', class: 'open-file', onclick: () => openReport(c.id) }, '📝 گزارش عمل'),
-      h('button', { type: 'button', class: 'open-file', onclick: () => openFollowup(c.id) }, '🗓 پیگیری'),
-      h('div', { class: 'patient-tools' },
+      Store.can('file') && h('button', { type: 'button', class: 'open-file', onclick: () => openFile(c.id) }, '📂 پرونده‌ی بیمار'),
+      Store.can('report') && h('button', { type: 'button', class: 'open-file', onclick: () => openReport(c.id) }, '📝 گزارش عمل'),
+      Store.can('followup') && h('button', { type: 'button', class: 'open-file', onclick: () => openFollowup(c.id) }, '🗓 پیگیری'),
+      Store.can('register') && h('div', { class: 'patient-tools' },
         h('button', { type: 'button', onclick: () => openForm(c) }, 'ویرایش'),
         h('button', {
           type: 'button',
@@ -273,27 +309,28 @@
   }
 
   function dayView() {
-    const list = Store.onDate(state.date);
+    const list = shownOn(state.date);
     const picker = h('div', {});
-    if (state.pickerOpen) renderPicker(picker, state.date, goToDate);
+    if (state.pickerOpen) renderPicker(picker, state.date, goToDate, { on: countOn, noun: BY[state.by].noun });
 
     return h('section', {},
-      h('button', {
+      Store.can('register') && h('button', {
         type: 'button', class: 'voice-bar',
         onclick: () => { openForm(null, state.date); record(); },
       },
         h('span', { class: 'voice-icon', 'aria-hidden': 'true' }, '🎤'),
         h('span', { class: 'voice-text' },
           h('strong', {}, 'ثبت بیمار با صدا'),
-          h('span', {}, `برای ${J.formatLong(state.date)}`))),
+          h('span', {}, `${state.by === 'date' ? 'برای' : 'بستری در'} ${J.formatLong(state.date)}`))),
+      bySwitch(),
       weekStrip(),
-      pageHead(J.formatLong(state.date), countText(activeOn(state.date).length),
+      pageHead(J.formatLong(state.date), countText(countOn(state.date)),
         h('button', { type: 'button', id: 'go-today', onclick: () => goToDate(state.today) }, 'امروز'),
         h('button', { type: 'button', 'aria-expanded': String(state.pickerOpen), onclick: () => { state.pickerOpen = !state.pickerOpen; render(); } }, '📅 تقویم')),
       picker,
       h('div', { class: 'grid' },
         list.map((c, i) => patientBox(c, i + 1)),
-        h('button', { type: 'button', class: 'add-box', onclick: () => openForm(null, state.date) },
+        Store.can('register') && h('button', { type: 'button', class: 'add-box', onclick: () => openForm(null, state.date) },
           h('span', { class: 'plus' }, '＋'),
           h('span', {}, 'افزودن بیمار در این روز'))));
   }
@@ -301,25 +338,28 @@
   /* ---------- هفتگی ---------- */
 
   function weekColumn(iso) {
-    const list = Store.onDate(iso);
+    const list = shownOn(iso);
     return h('div', { class: iso === state.today ? 'week-day is-today' : 'week-day' },
       h('div', { class: 'week-day-head' },
         h('button', { type: 'button', class: 'plain title', onclick: () => goToDate(iso) },
           h('strong', {}, J.WEEKDAYS[J.weekdayIndex(iso)]),
           h('span', {}, J.formatShort(iso))),
-        h('button', { type: 'button', class: 'add', title: 'بیمار جدید در این روز', 'aria-label': `بیمار جدید در ${J.formatLong(iso)}`, onclick: () => openForm(null, iso) }, '＋')),
-      list.map((c) => h('button', { type: 'button', class: c.cancelled ? 'week-item cancelled' : 'week-item', onclick: () => openFile(c.id) },
+        Store.can('register') && h('button', { type: 'button', class: 'add', title: 'بیمار جدید در این روز', 'aria-label': `بیمار جدید در ${J.formatLong(iso)}`, onclick: () => openForm(null, iso) }, '＋')),
+      list.map((c) => h('button', { type: 'button', class: cardClass('week-item', c), onclick: () => openFirst(c.id) },
         h('strong', {}, c.name),
-        h('span', {}, c.type))));
+        h('span', {}, c.type),
+        levelChip(c),
+        otherDate(c, J.formatShort))));
   }
 
   function weekView() {
     const start = J.addDays(state.date, -J.weekdayIndex(state.date));
     const days = Array.from({ length: 7 }, (_, i) => J.addDays(start, i));
-    const total = days.reduce((sum, d) => sum + activeOn(d).length, 0);
+    const total = days.reduce((sum, d) => sum + countOn(d), 0);
     const move = (n) => { state.date = J.addDays(state.date, n); render(); };
 
     return h('section', {},
+      bySwitch(),
       pageHead(`${J.formatShort(days[0])} تا ${J.formatShort(days[6])}`, countText(total),
         arrow('›', 'هفته‌ی قبل', () => move(-7)),
         !days.includes(state.today) && h('button', { type: 'button', onclick: () => { state.date = state.today; render(); } }, 'هفته‌ی جاری'),
@@ -334,7 +374,7 @@
     return h('li', { class: admitted ? 'admit-row admitted' : 'admit-row' },
       h('label', { class: 'check' },
         h('input', {
-          type: 'checkbox', checked: admitted, 'data-id': c.id,
+          type: 'checkbox', checked: admitted, disabled: !Store.can('register'), 'data-id': c.id,
           onchange: (event) => {
             const value = event.target.checked ? new Date().toISOString() : null;
             safely(() => Store.update(c.id, { admittedAt: value }), value ? `${c.name}: بستری شد` : null);
@@ -342,7 +382,7 @@
           },
         }),
         h('span', {}, 'بستری شد')),
-      h('button', { type: 'button', class: 'plain who', onclick: () => openFile(c.id) },
+      h('button', { type: 'button', class: 'plain who', onclick: () => openFirst(c.id) },
         h('strong', {}, c.name),
         h('span', {}, [c.type, c.disease].filter(Boolean).join(' — '))),
       phoneLink(c.phone));
@@ -364,13 +404,12 @@
 
   function admitView() {
     return h('section', {},
-      pageHead('پذیرش', 'بیماران سه روز آینده'),
+      pageHead('بیماران سه روز آینده', 'بر اساس تاریخ جراحی'),
       ADMIT_DAYS.map(admitSection));
   }
 
   const patientsView = () => Stages.patients({
     query: state.query,
-    pick: state.pick,
     onQuery: (text) => { state.query = text; },
     onOpen: openStage,
   });
@@ -378,22 +417,39 @@
   /* ---------- رسم ---------- */
 
   function render() {
-    const pending = notAdmitted().length;
+    const book = Store.can('book');
+    // بدون دفتر جراحی، راه رسیدن به بیمار لیست بیماران است
+    const admit = Store.can('admit');
+    if (!book && !PATIENT_VIEWS.includes(state.view) && !(admit && state.view === 'admit')) {
+      state.view = state.home = Stages.views().length ? 'patients' : 'admit';
+    }
+    const inBook = ['day', 'week'].includes(state.view);
+    $('page-title').textContent = inBook ? 'دفتر جراحی' : state.view === 'admit' ? 'پذیرش' : 'لیست بیماران';
+    $('book-tabs').hidden = !inBook;
+    $('new-patient').hidden = !Store.can('register');
+    for (const id of ['export', 'import']) $(id).hidden = !Store.can('backup');
+    $('export').title = 'فایل پشتیبان فقط اطلاعات بیماران را دارد، نه عکس‌ها و PDFها';
+    if (!book && !admit && !Stages.views().length) {
+      $('stages').replaceChildren();
+      $('patient-tabs').hidden = true;
+      $('view').replaceChildren(h('p', { class: 'loading' }, 'برای این حساب هنوز دسترسی‌ای تعیین نشده است. از مدیر بخواهید دسترسی شما را تعیین کند.'));
+      return;
+    }
+
+    const pending = admit ? notAdmitted().length : 0;
 
     $('today-label').textContent = `امروز: ${J.formatLong(state.today)}`;
-    $('badge').hidden = !pending;
-    $('badge').textContent = J.faDigits(pending);
 
     const inFile = PATIENT_VIEWS.includes(state.view);
     document.body.classList.toggle('in-file', inFile);
-    const current = inFile ? state.view : (state.view === 'patients' && state.pick) || 'day';
-    Stages.bar($('stages'), current, inFile ? Store.get(state.patientId) : null, selectStage);
+    Stages.bar($('stages'), inBook ? 'day' : inFile ? 'patients' : state.view, selectMenu, pending);
+    Stages.pages($('patient-tabs'), state.view, inFile ? Store.get(state.patientId) : null, (view) => openStage(view, state.patientId));
 
     $('alert').replaceChildren(...(pending && !inFile && state.view !== 'admit' ? [h('div', { class: 'alert' },
       h('span', {}, `🔔 ${J.faDigits(pending)} بیمار در سه روز آینده هنوز بستری نشده‌اند`),
       h('button', { type: 'button', onclick: () => { state.view = 'admit'; render(); } }, 'دیدن فهرست'))] : []));
 
-    document.querySelectorAll('.tabs button').forEach((b) => {
+    document.querySelectorAll('#book-tabs button').forEach((b) => {
       if (b.dataset.view === state.view) b.setAttribute('aria-current', 'page');
       else b.removeAttribute('aria-current');
     });
@@ -435,48 +491,68 @@
     $(id).replaceChildren(...[...new Set([...used, ...defaults])].map((v) => h('option', { value: v })));
   }
 
-  function dateHint() {
-    const iso = J.parse(fields.date.value);
-    const hint = $('f-date-hint');
-    if (!fields.date.value.trim()) hint.textContent = '';
-    else if (!iso) hint.textContent = 'تاریخ را به شکل سال/ماه/روز بنویسید';
-    else {
-      const count = activeOn(iso).filter((c) => c.id !== state.editing).length;
-      hint.textContent = [J.formatLong(iso), iso < state.today && 'تاریخ گذشته است',
-        count && `${J.faDigits(count)} جراحی دیگر در این روز`].filter(Boolean).join(' · ');
+  const others = (list) => list.filter((c) => !c.cancelled && c.id !== state.editing).length;
+
+  // دو کادر تاریخ با یک رفتار: نوشتن یا انتخاب از تقویم، و یادداشت زیر کادر
+  function dateField(name, id, { on, noun, note }) {
+    const input = fields[name];
+    const [toggle, hint, box] = ['toggle', 'hint', 'picker'].map((part) => $(`${id}-${part}`));
+
+    function showHint() {
+      const iso = J.parse(input.value);
+      if (!input.value.trim()) hint.textContent = '';
+      else if (!iso) hint.textContent = 'تاریخ را به شکل سال/ماه/روز بنویسید';
+      else {
+        const count = others(on(iso));
+        hint.textContent = [J.formatLong(iso), iso < state.today && 'تاریخ گذشته است', note && note(iso),
+          count && `${J.faDigits(count)} ${noun} دیگر در این روز`].filter(Boolean).join(' · ');
+      }
     }
+    function close() {
+      box.replaceChildren();
+      toggle.setAttribute('aria-expanded', 'false');
+    }
+    function open() {
+      renderPicker(box, J.parse(input.value), (iso) => {
+        input.value = J.formatShort(iso);
+        close();
+        dateHints();
+      }, { on: (iso) => on(iso).filter((c) => !c.cancelled).length, noun });
+      toggle.setAttribute('aria-expanded', 'true');
+    }
+    input.addEventListener('input', () => { close(); dateHints(); });
+    toggle.addEventListener('click', () => (box.childElementCount ? close() : open()));
+    return { showHint, close };
   }
 
-  function closePicker() {
-    $('f-picker').replaceChildren();
-    $('f-date-toggle').setAttribute('aria-expanded', 'false');
-  }
-
-  function openPicker() {
-    renderPicker($('f-picker'), J.parse(fields.date.value), (iso) => {
-      fields.date.value = J.formatShort(iso);
-      closePicker();
-      dateHint();
-    });
-    $('f-date-toggle').setAttribute('aria-expanded', 'true');
-  }
+  const dateFields = [
+    dateField('date', 'f-date', { on: Store.onDate, noun: 'جراحی' }),
+    dateField('admitDate', 'f-admit', {
+      on: (iso) => Store.all().filter((c) => c.admitDate === iso),
+      noun: 'بستری',
+      note: (iso) => { const surgery = J.parse(fields.date.value); return surgery && iso > surgery && 'پس از تاریخ جراحی است'; },
+    }),
+  ];
+  const dateHints = () => dateFields.forEach((f) => f.showHint());
+  const closePickers = () => dateFields.forEach((f) => f.close());
 
   const optionsOf = (id) => [...$(id).options].map((o) => o.value);
 
   // فقط کادرهایی که در گفته پیدا شده‌اند پر می‌شوند
   function fillFromSpeech(text) {
-    const said = Voice.parsePatient(text, { types: optionsOf('type-list'), diseases: optionsOf('disease-list') });
+    const said = Voice.parsePatient(text, { types: optionsOf('type-list'), diseases: optionsOf('disease-list'), difficulties: [...fields.difficulty].map((r) => r.value) });
     const leftover = [said.rest];
     if (said.name && said.nameGuessed && fields.name.value.trim()) {
       leftover.unshift(said.name);
       said.name = '';
     }
-    for (const key of ['name', 'phone', 'type', 'disease']) if (said[key]) fields[key].value = said[key];
-    if (said.date) fields.date.value = J.formatShort(said.date);
-    closePicker();
-    dateHint();
+    for (const key of ['name', 'phone', 'type', 'difficulty', 'disease']) if (said[key]) fields[key].value = said[key];
+    for (const key of ['date', 'admitDate']) if (said[key]) fields[key].value = J.formatShort(said[key]);
+    closePickers();
+    dateHints();
 
-    const empty = [['name', 'نام'], ['phone', 'شماره تماس'], ['date', 'تاریخ'], ['type', 'نوع جراحی'], ['disease', 'بیماری']]
+    const empty = [['name', 'نام'], ['date', 'تاریخ جراحی'], ['admitDate', 'تاریخ بستری'], ['type', 'نوع جراحی'],
+      ['difficulty', 'سختی جراحی'], ['disease', 'بیماری'], ['phone', 'شماره تماس']]
       .filter(([key]) => !fields[key].value.trim()).map(([, label]) => label);
     const unused = leftover.filter(Boolean).join(' ');
     $('voice-status').textContent = [
@@ -496,19 +572,20 @@
     Voice.stop();
     form.reset();
     $('voice-status').textContent = '';
-    closePicker();
+    closePickers();
     $('form-error').textContent = '';
     $('form-title').textContent = item ? 'ویرایش بیمار' : 'بیمار جدید';
-    $('f-delete').hidden = !item;
+    $('f-delete').hidden = !item || !Store.can('delete');
     if (item) {
-      for (const key of ['name', 'phone', 'type', 'disease']) fields[key].value = item[key] || '';
+      for (const key of ['name', 'phone', 'type', 'difficulty', 'disease']) fields[key].value = item[key] || '';
       fields.date.value = J.formatShort(item.date);
+      if (item.admitDate) fields.admitDate.value = J.formatShort(item.admitDate);
     } else if (date) {
-      fields.date.value = J.formatShort(date);
+      fields[state.by].value = J.formatShort(date);
     }
     fillList('type-list', SURGERY_TYPES, 'type');
     fillList('disease-list', DISEASES, 'disease');
-    dateHint();
+    dateHints();
     dialog.showModal();
     fields.name.focus();
   }
@@ -519,23 +596,30 @@
       name: fields.name.value.trim(),
       phone: J.latinDigits(fields.phone.value).trim(),
       date: J.parse(fields.date.value),
+      admitDate: J.parse(fields.admitDate.value),
       type: fields.type.value.trim(),
+      difficulty: fields.difficulty.value,
       disease: fields.disease.value.trim(),
     };
+    const previous = state.editing && Store.get(state.editing);
+    // بیمارانی که پیش از این دو کادر ثبت شده‌اند بدون آن‌ها هم ویرایش می‌شوند
+    const older = (key) => previous && !previous[key];
     const problems = [
       [!data.name, 'name', 'نام بیمار را بنویسید.'],
-      [data.phone.replace(/\D/g, '').length < 6 || /[^\d+\-() ]/.test(data.phone), 'phone', 'شماره تماس را درست وارد کنید.'],
       [!data.date, 'date', 'تاریخ جراحی را درست وارد کنید.'],
+      [!data.admitDate && !(older('admitDate') && !fields.admitDate.value.trim()), 'admitDate', 'تاریخ بستری را درست وارد کنید.'],
       [!data.type, 'type', 'نوع جراحی را بنویسید.'],
+      [!data.difficulty && !older('difficulty'), 'difficulty', 'سختی جراحی را انتخاب کنید.'],
       [!data.disease, 'disease', 'بیماری را بنویسید.'],
+      [data.phone.replace(/\D/g, '').length < 6 || /[^\d+\-() ]/.test(data.phone), 'phone', 'شماره تماس را درست وارد کنید.'],
     ].filter(([bad]) => bad);
     if (problems.length) {
       $('form-error').textContent = problems[0][2];
-      fields[problems[0][1]].focus();
+      const field = fields[problems[0][1]];
+      (field.length ? field[0] : field).focus();
       return;
     }
 
-    const previous = state.editing && Store.get(state.editing);
     // با جابه‌جایی تاریخ، بستری قبلی دیگر معتبر نیست
     if (previous && previous.date !== data.date) data.admittedAt = null;
     const saved = safely(() => {
@@ -545,15 +629,13 @@
     if (!saved) return;
     dialog.close();
     if (state.view !== 'admit' && state.view !== 'patient') {
-      state.date = data.date;
+      state.date = data[state.by] || data.date;
       render();
     }
   });
 
   $('f-record').addEventListener('click', record);
   dialog.addEventListener('close', () => Voice.stop());
-  fields.date.addEventListener('input', () => { closePicker(); dateHint(); });
-  $('f-date-toggle').addEventListener('click', () => ($('f-picker').childElementCount ? closePicker() : openPicker()));
   $('f-close').addEventListener('click', () => dialog.close());
   $('f-delete').addEventListener('click', async () => {
     const item = Store.get(state.editing);
@@ -569,10 +651,9 @@
 
   $('new-patient').addEventListener('click', () => openForm(null, state.view === 'day' && state.date >= state.today ? state.date : null));
 
-  document.querySelectorAll('.tabs button').forEach((b) => b.addEventListener('click', () => {
+  document.querySelectorAll('#book-tabs button').forEach((b) => b.addEventListener('click', () => {
     state.view = b.dataset.view;
     state.pickerOpen = false;
-    state.pick = null;
     render();
   }));
 
@@ -621,7 +702,7 @@
   /* ---------- سرور ---------- */
 
   $('storage-note').textContent = Store.remote
-    ? 'اطلاعات روی سرور نگه‌داری می‌شود. فایل پشتیبان فقط اطلاعات بیماران را دارد، نه عکس‌ها و PDFها.'
+    ? 'اطلاعات روی سرور نگه‌داری می‌شود.'
     : 'اطلاعات فقط در همین مرورگر و روی همین دستگاه نگه‌داری می‌شود. عکس‌ها و PDFها در فایل پشتیبان نیستند.';
 
   function syncNote({ pending, offline }) {
@@ -634,7 +715,7 @@
 
   // داده‌هایی که پیش از آمدن سرور در این مرورگر ثبت شده‌اند
   function offerMove() {
-    const count = Store.localCount();
+    const count = Store.can('backup') ? Store.localCount() : 0;
     if (!count) return;
     const button = h('button', { type: 'button', onclick: move }, 'انتقال به سرور');
     async function move() {
@@ -661,6 +742,7 @@
     }
     $('view').replaceChildren(h('p', { class: 'loading' }, 'در حال خواندن اطلاعات…'));
     Store.ready().then(() => {
+      if (Store.role() === 'admin') { location.replace('admin.html'); return; }
       document.body.classList.remove('not-ready');
       render();
       offerMove();
@@ -678,7 +760,7 @@
     onChange: refresh,
     onSync: syncNote,
     onLogin: () => window.Login.show(start),
-    onRejected: () => toast('یک تغییر ثبت نشد؛ شاید این بیمار روی دستگاه دیگری حذف شده باشد.'),
+    onRejected: (op, error) => toast(error.denied ? 'یک تغییر ثبت نشد؛ شما به آن دسترسی ندارید.' : 'یک تغییر ثبت نشد؛ شاید این بیمار روی دستگاه دیگری حذف شده باشد.'),
   });
   $('logout').addEventListener('click', async () => {
     try {

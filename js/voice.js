@@ -101,8 +101,10 @@
   const KEYWORDS = [
     ['name', ['نام و نام خانوادگی', 'نام بیمار', 'اسم بیمار', 'بیمار جدید', 'بیمار', 'نام', 'اسم']],
     ['phone', ['شماره تماس', 'شماره تلفن', 'شماره موبایل', 'تلفن', 'موبایل', 'شماره']],
+    ['admitDate', ['تاریخ بستری', 'روز بستری', 'بستری']],
     ['date', ['تاریخ جراحی', 'تاریخ عمل', 'تاریخ']],
     ['type', ['نوع جراحی', 'نوع عمل', 'عمل جراحی', 'جراحی', 'عمل']],
+    ['difficulty', ['سختی جراحی', 'سختی عمل', 'سختی']],
     ['disease', ['تشخیص بیماری', 'تشخیص', 'بیماری']],
   ].flatMap(([field, phrases]) => phrases.map((p) => ({ field, words: p.split(' ') })))
     .sort((a, b) => b.words.length - a.words.length);
@@ -134,17 +136,19 @@
     }
   }
 
-  function markDate(tokens) {
+  // تاریخ جراحی و تاریخ بستری: دست بالا دو تاریخ
+  function markDates(tokens) {
+    let left = 2;
     const word = (i) => (typeof tokens[i] === 'string' ? plain(tokens[i]) : '');
     const replace = (from, to) => {
       const iso = spokenDate(tokens.slice(from, to).join(' '));
       if (iso) tokens.splice(from, to - from, { field: 'date', value: iso });
       return Boolean(iso);
     };
-    for (let i = 0; i < tokens.length; i++) {
+    for (let i = 0; i < tokens.length && left; i++) {
       const w = word(i);
-      if ((w === 'پس' || w === 'پسون') && word(i + 1) === 'فردا') { replace(i, i + 2); return; }
-      if (['امروز', 'فردا', 'پسفردا', 'پسونفردا'].includes(w) || J.parse(w)) { replace(i, i + 1); return; }
+      if ((w === 'پس' || w === 'پسون') && word(i + 1) === 'فردا') { if (replace(i, i + 2)) left -= 1; continue; }
+      if (['امروز', 'فردا', 'پسفردا', 'پسونفردا'].includes(w) || J.parse(w)) { if (replace(i, i + 1)) left -= 1; continue; }
       if (w === 'امرداد' || J.MONTHS.includes(w)) {
         let from = i - 1;
         if (word(from) === 'ام') from -= 1;
@@ -153,7 +157,7 @@
         if (word(to) === 'ماه') to += 1;
         if (word(to) === 'سال') to += 1;
         if (/^\d{4}$/.test(word(to))) to += 1;
-        if (replace(from, to)) return;
+        if (replace(from, to)) { left -= 1; i = from; }
       }
     }
   }
@@ -172,19 +176,24 @@
     }
   }
 
+  const isIso = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v);
+
   function parsePatient(text, lists) {
     const tokens = J.latinDigits(wordsToDigits(text.replace(/[،,؛:]|\.(?!\d)/g, ' '))).split(' ').filter(Boolean);
-    markOptions(tokens, { type: lists.types, disease: lists.diseases });
-    markDate(tokens);
+    markOptions(tokens, { type: lists.types, disease: lists.diseases, difficulty: lists.difficulties });
+    markDates(tokens);
     markPhone(tokens);
 
-    const found = { name: [], phone: [], date: [], type: [], disease: [], lead: [], rest: [] };
+    const found = { name: [], phone: [], date: [], admitDate: [], type: [], difficulty: [], disease: [], lead: [], rest: [] };
     let current = 'lead';
     for (let i = 0; i < tokens.length; i++) {
       const token = tokens[i];
       if (typeof token !== 'string') {
-        found[token.field].push(token.value);
-        if (current !== token.field) current = 'rest';
+        const field = token.field === 'date' && current === 'admitDate' ? 'admitDate' : token.field;
+        const twice = field === token.field && field === 'date' && found.date.some(isIso);
+        if (twice) found.rest.push(J.formatShort(token.value));
+        else found[field].push(token.value);
+        if (current !== field) current = 'rest';
         continue;
       }
       const keyword = KEYWORDS.find((k) => k.words.every((w, j) => tokens[i + j] === w));
@@ -195,6 +204,10 @@
         found[current].push(token);
       }
     }
+
+    // درجه‌ی ناشناخته حدس زده نمی‌شود
+    const difficulty = found.difficulty.find((v) => lists.difficulties.includes(v)) || '';
+    found.rest.push(...found.difficulty.filter((v) => v !== difficulty), ...found.admitDate.filter((v) => !isIso(v) && !FILLERS.has(v)));
 
     const join = (words) => {
       const list = words.slice();
@@ -208,8 +221,10 @@
       name: J.faDigits(join(nameGuessed ? found.lead : found.name)),
       nameGuessed,
       phone: join(found.phone).replace(/[^\d+]/g, ''),
-      date: found.date.find((v) => /^\d{4}-\d{2}-\d{2}$/.test(v)) || null,
+      date: found.date.find(isIso) || null,
+      admitDate: found.admitDate.find(isIso) || null,
       type: J.faDigits(join(found.type)),
+      difficulty,
       disease: J.faDigits(join(found.disease)),
       rest: join(nameGuessed ? found.rest : [...found.lead, ...found.rest]),
     };

@@ -16,7 +16,10 @@
     return el;
   }
 
-  function renderPicker(container, selected, onPick) {
+  const SURGERIES = { on: (iso) => window.Store.onDate(iso).filter((c) => !c.cancelled).length, noun: 'جراحی' };
+
+  // counted: آنچه روزهای پر را نشان می‌دهد
+  function renderPicker(container, selected, onPick, counted = SURGERIES) {
     let { jy, jm } = J.toJalali(selected || J.today());
 
     function shift(months) {
@@ -34,12 +37,12 @@
       for (let i = 0; i < J.weekdayIndex(first); i++) cells.push(h('span', {}));
       for (let d = 1; d <= J.monthLength(jy, jm); d++) {
         const iso = J.fromJalali(jy, jm, d);
-        const count = window.Store.onDate(iso).filter((c) => !c.cancelled).length;
+        const count = counted.on(iso);
         cells.push(h('button', {
           type: 'button',
           class: ['day', iso === selected && 'selected', iso === J.today() && 'today', count && 'busy'].filter(Boolean).join(' '),
           'data-date': iso,
-          title: count ? `${J.faDigits(count)} جراحی` : null,
+          title: count ? `${J.faDigits(count)} ${counted.noun}` : null,
           'aria-label': J.formatLong(iso),
           onclick: () => onPick(iso),
         }, J.faDigits(d)));

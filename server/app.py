@@ -1,5 +1,4 @@
 """Web server: python3 server/app.py  (settings: see server/README.md)"""
-import fcntl
 import hashlib
 import json
 import mimetypes
@@ -15,12 +14,15 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import access
 import backup
 import db as store
+import system
 import users
 from db import Problem
 
 ROOT = Path(__file__).resolve().parent.parent
+PAGES = ('index.html', 'admin.html')
 PUBLIC = ('css', 'js', 'vendor')  # nothing else in the project folder is served
 HOST = os.environ.get('COLOREG_HOST', '127.0.0.1')
 PORT = int(os.environ.get('COLOREG_PORT', '8770'))
@@ -33,6 +35,8 @@ COOKIE = 'coloreg_session'
 # Login switched off: anyone who can open the site can read, change and delete everything
 OPEN = os.environ.get('COLOREG_OPEN') == '1'
 
+# Set here because Windows takes these from its registry, where they may be wrong
+mimetypes.add_type('text/css', '.css')
 mimetypes.add_type('text/javascript', '.js')
 mimetypes.add_type('text/javascript', '.mjs')
 mimetypes.add_type('font/woff2', '.woff2')
@@ -103,7 +107,7 @@ class Handler(BaseHTTPRequestHandler):
         except Problem as problem:
             self.log_message('login refused (%s) for %s', problem, address)
             raise
-        self.reply(200, {'ok': True}, extra=[('Cache-Control', 'no-store'), self.cookie(token, users.LONGEST)])
+        self.reply(200, {'user': body['name'].strip().lower()}, extra=[('Cache-Control', 'no-store'), self.cookie(token, users.LONGEST)])
 
     def handle_request(self):
         self.unread = self.command != 'GET'
@@ -146,40 +150,86 @@ class Handler(BaseHTTPRequestHandler):
             self.login()
             return
         # Everything below needs a signed-in user
-        user = '' if OPEN else users.session_user(self.token())
+        user = users.session_user(self.token())
+        if parts[:1] == ['admin']:  # needs an admin even when login is switched off
+            self.admin(parts[1:], user, fresh)
+            return
+        if OPEN:
+            user = {'name': '', 'role': '', 'access': list(access.PERMISSIONS)}
         if user is None:
             raise Problem(401, 'sign in')
+        allowed = user['access']
         match (self.command, *parts):
             case ('GET', 'state'):
                 try:
                     since, epoch = (int(query.get(k, ['0'])[0]) for k in ('since', 'epoch'))
                 except ValueError:
                     raise Problem(400, 'bad since')
-                self.reply(200, {**store.state(since, epoch), 'user': user}, extra=fresh)
+                data = store.state(since, epoch)
+                data['cases'] = [access.visible(allowed, c) for c in data['cases']] if allowed else []
+                data['withFiles'] = data['withFiles'] if 'file' in allowed else []
+                self.reply(200, {**data, 'user': user['name'], 'role': user['role'], 'access': allowed}, extra=fresh)
             case ('POST', 'logout'):
                 self.json_body(4096)
                 users.logout(self.token())
                 self.reply(200, {'ok': True}, extra=[*fresh, self.cookie('', 0)])
             case ('POST', 'ops'):
-                self.reply(200, {'case': store.apply_op(self.json_body())}, extra=fresh)
+                op = self.json_body()
+                access.check_op(allowed, op)
+                self.reply(200, {'case': access.visible(allowed, store.apply_op(op))}, extra=fresh)
             case ('GET', 'cases', case_id, 'pages'):
+                access.require(allowed, 'file')
                 self.reply(200, store.list_pages(case_id), extra=fresh)
             case ('GET', 'files', file_id):
+                access.require(allowed, 'file')
                 self.send_blob(file_id)
             case ('PUT', 'files', file_id):
+                access.require(allowed, 'file_edit')
                 self.receive(store.check_id(file_id))
             case ('PATCH', 'pages', page_id):
+                access.require(allowed, 'file_edit')
                 self.rotate(store.check_id(page_id))
             case ('DELETE', 'pages', page_id):
-                self.length(0) if self.headers.get('Content-Length') else None
-                self.unread = False
+                access.require(allowed, 'file_edit')
+                self.no_body()
                 self.remove_page(store.check_id(page_id))
             case _:
                 raise Problem(404, 'not found')
 
+    def no_body(self):
+        if self.headers.get('Content-Length'):
+            self.length(0)
+        self.unread = False
+
+    def admin(self, parts, user, fresh):
+        if user is None:
+            raise Problem(401, 'sign in')
+        if user['role'] != access.ADMIN:
+            raise Problem(403, 'no access')
+        body = {}
+        if self.command in ('POST', 'PATCH', 'PUT'):
+            body = self.json_body(65536)
+            if not isinstance(body, dict):
+                raise Problem(400, 'bad request')
+        match (self.command, *parts):
+            case ('GET', 'users'):
+                pass
+            case ('POST', 'users'):
+                users.create(body)
+            case ('PATCH', 'users', name):
+                users.change(name, body, user['name'])
+            case ('DELETE', 'users', name):
+                self.no_body()
+                users.remove(name, user['name'])
+            case ('PUT', 'groups', group):
+                access.set_group(group, body.get('permissions'))
+            case _:
+                raise Problem(404, 'not found')
+        self.reply(200, {**users.listing(), 'user': user['name']}, extra=fresh)
+
     def static(self, parts):
-        path = (ROOT / 'index.html') if parts in ([], ['index.html']) else ROOT.joinpath(*parts).resolve()
-        allowed = path == ROOT / 'index.html' or any(path.is_relative_to(ROOT / p) for p in PUBLIC)
+        path = (ROOT / 'index.html') if not parts else ROOT.joinpath(*parts).resolve()
+        allowed = path in [ROOT / p for p in PAGES] or any(path.is_relative_to(ROOT / p) for p in PUBLIC)
         if not allowed or not path.is_file():
             raise Problem(404, 'not found')
         kind = mimetypes.guess_type(path.name)[0] or 'application/octet-stream'
@@ -240,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
                     raise Problem(409, 'file id is taken')
                 if not known:
                     temporary.replace(store.blob_path(file_id))
-                    backup.sync_folder(store.DATA / 'files')
+                    system.sync_folder(store.DATA / 'files')
                     db.execute('INSERT INTO files VALUES (?, ?, ?, ?, ?, ?, ?)',
                                (file_id, case_id, name, pdf, size, digest.hexdigest(), time.time()))
                     db.executemany('INSERT INTO pages VALUES (?, ?, ?, ?, ?, ?, ?)',
@@ -275,6 +325,8 @@ class Handler(BaseHTTPRequestHandler):
 
 class Server(ThreadingHTTPServer):
     daemon_threads = True
+    # On Windows this would let a second program share the port
+    allow_reuse_address = not system.WINDOWS
 
 
 def main():
@@ -283,7 +335,7 @@ def main():
     # Held while running, so that a restore cannot replace data under a live server
     lock = (store.DATA / 'server.lock').open('w')
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        system.lock(lock)
     except BlockingIOError:
         sys.exit('Another server is already using this data folder.')
     for leftover in (store.DATA / 'tmp').iterdir():
@@ -295,8 +347,8 @@ def main():
         print('WARNING: passwords and patient data travel unencrypted unless HTTPS is in front of this address.', flush=True)
     if OPEN:
         print('WARNING: login is switched off (COLOREG_OPEN=1). Anyone with the link can read and delete patient data.', flush=True)
-    elif not users.count():
-        print('No accounts yet, so nobody can sign in: python3 server/users.py add NAME', flush=True)
+    if not users.has_admin():
+        print('No admin yet, so nobody can manage accounts: python3 server/users.py add NAME admin', flush=True)
     try:
         server.serve_forever()
     except KeyboardInterrupt:

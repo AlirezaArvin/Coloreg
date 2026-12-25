@@ -33,6 +33,7 @@
   let renderToken = 0;
 
   const item = () => Store.get(ctx.id);
+  const editable = () => Store.can('file_edit');
   const pagesIn = (section) => ctx.pages.filter((p) => p.section === section);
 
   function save(changes) {
@@ -123,14 +124,14 @@
       h('span', {}, notes[s.id])));
 
     return h('div', {},
-      h('div', { class: 'brief-actions' },
+      editable() && h('div', { class: 'brief-actions' },
         button,
         h('button', { type: 'button', 'aria-pressed': String(ctx.editing), onclick: () => { ctx.editing = !ctx.editing; draw(); } }, ctx.editing ? '✓ پایان ویرایش' : 'ویرایش متن'),
         ctx.undo && h('button', {
           type: 'button',
           onclick: () => { if (save({ brief: ctx.undo.brief })) { ctx.undo = null; draw(); } },
         }, 'برگرداندن آخرین ضبط')),
-      h('p', { class: 'hint center' }, 'مثلاً: «تشخیص … حساسیت … سابقه … دارو … یافته … برنامه …»'),
+      editable() && h('p', { class: 'hint center' }, 'مثلاً: «تشخیص … حساسیت … سابقه … دارو … یافته … برنامه …»'),
       status,
       h('div', { class: 'brief-grid' }, boxes),
       summaries.length > 0 && h('div', { class: 'summaries' }, h('h3', {}, 'یافته‌های هر بخش'), summaries));
@@ -171,8 +172,8 @@
       holder,
       h('div', { class: 'page-tools' },
         h('button', { type: 'button', onclick: () => fullscreen(section) }, '⛶ تمام‌صفحه'),
-        h('button', { type: 'button', onclick: () => change(() => Files.update(page, { rotation: (page.rotation + 90) % 360 })) }, '↻ چرخاندن'),
-        h('button', {
+        editable() && h('button', { type: 'button', onclick: () => change(() => Files.update(page, { rotation: (page.rotation + 90) % 360 })) }, '↻ چرخاندن'),
+        editable() && h('button', {
           type: 'button', class: 'danger',
           onclick: async () => { if ((await window.Platform.confirm('این صفحه برای همیشه حذف شود؟', 'حذف')) && ctx) change(() => Files.remove(page)); },
         }, 'حذف صفحه')));
@@ -271,7 +272,7 @@
     if (section.id === WHOLE.id) return viewer(section.id);
 
     const textarea = h('textarea', {
-      id: 'section-note', rows: 3, placeholder: 'خلاصه‌ی کوتاه بنویسید یا ضبط کنید',
+      id: 'section-note', rows: 3, readonly: !editable(), placeholder: editable() ? 'خلاصه‌ی کوتاه بنویسید یا ضبط کنید' : null,
       oninput: (event) => save({ notes: { ...(item().notes || {}), [section.id]: event.target.value } }),
     }, item().notes?.[section.id] || '');
     const { button, status } = recordButton((text) => {
@@ -293,7 +294,7 @@
         textarea,
         status),
       list.length ? viewer(section.id) : h('p', { class: 'empty-pages' }, 'برای این بخش هنوز صفحه‌ای نیست.'),
-      h('div', { class: 'upload-row' },
+      editable() && h('div', { class: 'upload-row' },
         uploader(section.id, '🖼 افزودن عکس', 'upload', 'image/*'),
         uploader(section.id, '📄 افزودن PDF', 'upload', 'application/pdf')));
   }
@@ -327,12 +328,12 @@
     if (ctx.tab === WHOLE.id && !whole) ctx.tab = 'brief';
     const alerts = data.brief?.alerts?.trim();
 
-    ctx.root.replaceChildren(h('section', { class: 'file' },
+    ctx.root.replaceChildren(h('section', { class: editable() ? 'file' : 'file view-only' },
       h('div', { class: 'file-bar' },
         h('button', { type: 'button', onclick: () => ctx.onBack() }, '→ بازگشت'),
         h('div', { class: 'head-actions' },
-          uploader(WHOLE.id, '⬆ بارگذاری پرونده‌ی کامل', 'primary'),
-          h('button', { type: 'button', onclick: () => ctx.onEdit(data) }, 'ویرایش بیمار'))),
+          editable() && uploader(WHOLE.id, '⬆ بارگذاری پرونده‌ی کامل', 'primary'),
+          Store.can('register') && h('button', { type: 'button', onclick: () => ctx.onEdit(data) }, 'ویرایش بیمار'))),
       h('div', { class: 'file-head' },
         h('h2', {}, data.name),
         h('p', {}, h('strong', {}, data.type), ` · ${data.disease}`),

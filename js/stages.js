@@ -1,4 +1,4 @@
-/* پیوند مرحله‌ها: نوار مرحله‌ها در همه‌ی صفحه‌ها و فهرست بیماران */
+/* منوی اصلی، صفحه‌های هر بیمار (پرونده، گزارش عمل، پیگیری) و لیست بیماران */
 (function () {
   'use strict';
 
@@ -9,12 +9,18 @@
   const { h, has } = window.UI;
 
   const STAGES = [
-    { view: 'day', title: 'دفتر جراحی' },
-    { view: 'patient', title: 'پرونده‌ی بیمار' },
-    { view: 'report', title: 'گزارش عمل' },
-    { view: 'followup', title: 'پیگیری' },
+    { view: 'patient', need: 'file', title: 'پرونده‌ی بیمار' },
+    { view: 'report', need: 'report', title: 'گزارش عمل' },
+    { view: 'followup', need: 'followup', title: 'پیگیری' },
   ];
-  const PATIENT_STAGES = STAGES.slice(1);
+  const patientStages = () => STAGES.filter((s) => Store.can(s.need));
+
+  // لیست بیماران برای کسی است که دست‌کم یکی از صفحه‌های بیمار را می‌بیند
+  const menu = () => [
+    Store.can('book') && { view: 'day', title: 'دفتر جراحی' },
+    patientStages().length > 0 && { view: 'patients', title: 'لیست بیماران' },
+    Store.can('admit') && { view: 'admit', title: 'پذیرش' },
+  ].filter(Boolean);
 
   // آیا در این مرحله چیزی ثبت شده است؟ (فایل‌های پرونده جداگانه بررسی می‌شوند)
   const RECORDED = {
@@ -38,18 +44,25 @@
     return button;
   }
 
-  // current: نام نمای مرحله‌ی جاری؛ item: بیماری که صفحه‌اش باز است (یا تهی)
-  function bar(container, current, item, onSelect) {
-    container.replaceChildren(...STAGES.map((stage, i) => stageButton(stage, item,
-      { 'aria-current': stage.view === current ? 'step' : null, onclick: () => onSelect(stage.view) },
+  // pending: شمار بیمارانی که در پذیرش منتظرند
+  function bar(container, current, onSelect, pending) {
+    container.replaceChildren(...menu().map((item, i) => h('button',
+      { type: 'button', 'aria-current': item.view === current ? 'page' : null, onclick: () => onSelect(item.view) },
       h('span', { class: 'stage-num' }, J.faDigits(i + 1)),
-      h('span', { class: 'stage-title' }, stage.title))));
+      h('span', { class: 'stage-title' }, item.title),
+      item.view === 'admit' && pending > 0 && h('span', { class: 'badge', title: 'هنوز بستری نشده‌اند' }, J.faDigits(pending)))));
+  }
+
+  // صفحه‌های بیماری که باز است؛ item تهی یعنی بیماری باز نیست
+  function pages(container, current, item, onSelect) {
+    container.hidden = !item;
+    container.replaceChildren(...(item ? patientStages() : []).map((stage) => stageButton(stage, item,
+      { 'aria-current': stage.view === current ? 'page' : null, onclick: () => onSelect(stage.view) }, stage.title)));
   }
 
   const plain = (text) => J.latinDigits(Voice.normalize(text || '')).replace(/[‌\s]/g, '').toLowerCase();
 
-  // فهرست همه‌ی بیماران؛ pick: مرحله‌ای که کاربر دنبالش است
-  function patients({ query, pick, onQuery, onOpen }) {
+  function patients({ query, onQuery, onOpen }) {
     const list = h('ul', { class: 'patient-list' });
     const all = Store.all().sort((a, b) => b.date.localeCompare(a.date));
 
@@ -61,19 +74,17 @@
         h('div', { class: 'who' },
           h('strong', {}, c.name, c.cancelled && h('span', { class: 'chip off' }, 'لغو شد')),
           h('span', {}, [c.disease, c.type, J.formatShort(c.date)].filter(Boolean).join(' · '))),
-        h('div', { class: 'stage-links' }, PATIENT_STAGES.map((stage) => stageButton(stage, c,
-          { class: stage.view === pick ? 'primary' : null, onclick: () => onOpen(stage.view, c.id) },
-          stage.title))))));
+        h('div', { class: 'stage-links' }, patientStages().map((stage) => stageButton(stage, c,
+          { onclick: () => onOpen(stage.view, c.id) }, stage.title))))));
       if (!found.length) list.replaceChildren(h('li', { class: 'empty' }, all.length ? 'بیماری پیدا نشد' : 'هنوز بیماری ثبت نشده است'));
     }
 
     fill(query);
-    const chosen = PATIENT_STAGES.find((s) => s.view === pick);
     return h('section', {},
       h('div', { class: 'page-head' },
         h('div', {},
-          h('h2', {}, chosen ? `بیمار را برای «${chosen.title}» انتخاب کنید` : 'بیماران'),
-          h('p', {}, '✓ یعنی در آن مرحله چیزی ثبت شده است'))),
+          h('h2', {}, `${J.faDigits(all.length)} بیمار`),
+          h('p', {}, '✓ یعنی در آن صفحه چیزی ثبت شده است'))),
       h('input', {
         type: 'search', class: 'search', value: query, placeholder: 'جست‌وجو: نام، شماره، بیماری، عمل یا تاریخ',
         'aria-label': 'جست‌وجوی بیمار', oninput: (e) => { onQuery(e.target.value); fill(e.target.value); },
@@ -81,5 +92,5 @@
       list);
   }
 
-  window.Stages = { bar, patients };
+  window.Stages = { bar, pages, patients, views: () => patientStages().map((s) => s.view) };
 })();

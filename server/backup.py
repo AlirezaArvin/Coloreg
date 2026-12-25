@@ -3,7 +3,6 @@
 Each backup is a complete folder (database + files). Files that have not changed are
 hard-linked to the previous backup, so extra backups take little space.
 """
-import fcntl
 import hashlib
 import os
 import shutil
@@ -11,21 +10,15 @@ import sqlite3
 import sys
 import time
 import traceback
+from contextlib import closing
 from datetime import datetime, timezone
 from pathlib import Path
 
 import db as store
+import system
 
 KEEP = max(1, int(os.environ.get('COLOREG_KEEP_BACKUPS', '30')))
 EVERY = 24 * 3600
-
-
-def sync_folder(path):
-    handle = os.open(path, os.O_RDONLY)
-    try:
-        os.fsync(handle)
-    finally:
-        os.close(handle)
 
 
 def all_backups():
@@ -69,7 +62,7 @@ def run():
     """Make one backup and return (folder, problems)."""
     store.prepare()
     with (store.BACKUPS / '.lock').open('w') as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
+        system.lock(lock, wait=True)
         previous = newest()
         name = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%S.%fZ')
         partial = store.BACKUPS / f'{name}.partial'
@@ -95,13 +88,13 @@ def run():
                 shutil.copyfile(store.blob_path(file_id), copy)
         problems = verify(partial)
         for path in (partial / 'files').iterdir():
-            with path.open('rb') as f:
+            with path.open('r+b') as f:  # Windows only syncs files opened for writing
                 os.fsync(f.fileno())
-        with (partial / store.DB_NAME).open('rb') as f:
+        with (partial / store.DB_NAME).open('r+b') as f:
             os.fsync(f.fileno())
         final = store.BACKUPS / (f'{name}-damaged' if problems else name)
         partial.rename(final)
-        sync_folder(store.BACKUPS)
+        system.sync_folder(store.BACKUPS)
 
         # Old backups are only removed after a good new one
         if not problems:
@@ -119,7 +112,12 @@ def sweep():
         known = {r['id'] for r in db.execute('SELECT id FROM files')}
         for path in (store.DATA / 'files').iterdir():
             if path.name not in known:
-                path.unlink()
+                try:
+                    path.unlink()
+                except PermissionError:
+                    if not system.WINDOWS:
+                        raise
+                    # someone is downloading it; the next backup removes it
         db.execute('DELETE FROM applied_ops WHERE at < ?', (time.time() - 90 * 86400,))
 
 
@@ -143,7 +141,7 @@ def restore(name):
     store.DATA.mkdir(parents=True, exist_ok=True, mode=0o700)
     with (store.DATA / 'server.lock').open('w') as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            system.lock(lock)
         except BlockingIOError:
             sys.exit('Stop the server first.')
         problems = verify(folder)
@@ -156,21 +154,26 @@ def restore(name):
         db = sqlite3.connect(fresh / store.DB_NAME)
         db.execute("UPDATE meta SET value = ? WHERE key = 'epoch'", (int(time.time() * 1000),))
         db.commit()
-        # Accounts stay as they are now, so a restore cannot bring back a removed one or an old password
+        # Accounts and access stay as they are now, so a restore cannot bring back a removed one or an old password
         if (store.DATA / store.DB_NAME).is_file():
             try:
-                now = store.connect()
-                accounts = [tuple(r) for r in now.execute('SELECT name, salt, hash FROM users')]
-                now.close()
+                with closing(store.connect()) as now:
+                    store.update_schema(now)
+                    accounts = [tuple(r) for r in now.execute('SELECT name, salt, hash, role, overrides FROM users')]
+                    groups = [tuple(r) for r in now.execute('SELECT role, permissions FROM group_access')]
             except sqlite3.DatabaseError:
                 print('The current accounts could not be read; accounts come from the backup. Check: server/users.py list')
             else:
-                db.execute('CREATE TABLE IF NOT EXISTS users (name TEXT PRIMARY KEY, salt BLOB NOT NULL, hash BLOB NOT NULL)')
+                store.update_schema(db)
                 db.execute('DELETE FROM users')
-                db.executemany('INSERT INTO users VALUES (?, ?, ?)', accounts)
+                db.execute('DELETE FROM group_access')
+                db.executemany('INSERT INTO users (name, salt, hash, role, overrides) VALUES (?, ?, ?, ?, ?)', accounts)
+                db.executemany('INSERT INTO group_access VALUES (?, ?)', groups)
                 db.commit()
         db.close()
         aside = store.DATA.with_name(f'{store.DATA.name}.before-restore-{int(time.time())}')
+        if system.WINDOWS:
+            lock.close()  # a folder with an open file in it cannot be renamed
         store.DATA.rename(aside)
         fresh.rename(store.DATA)
     print(f'Restored {name}. The previous data is kept in {aside}')

@@ -16,7 +16,7 @@
     return field.options ? labelOf(field, value) : value;
   }
 
-  // set(key, value, redraw)
+  // set(key, value, redraw)؛ بدون set فقط نمایش داده می‌شود
   function question(field, values, set, fresh) {
     const value = values[field.key];
     let control;
@@ -24,7 +24,7 @@
       control = h('div', { class: 'choices', role: 'group', 'aria-label': field.label || field.q }, field.options.map(([option, label]) => {
         const on = Array.isArray(value) ? value.includes(option) : value === option;
         return h('button', {
-          type: 'button', class: 'choice', 'aria-pressed': String(on),
+          type: 'button', class: 'choice', disabled: !set, 'aria-pressed': String(on),
           onclick: () => {
             if (field.type === 'one') { set(field.key, on ? '' : option); return; }
             const list = on ? value.filter((v) => v !== option)
@@ -35,12 +35,12 @@
         }, label);
       }));
     } else if (field.type === 'long') {
-      control = h('textarea', { rows: 4, 'aria-label': field.q, oninput: (e) => set(field.key, e.target.value, false) }, value || '');
+      control = h('textarea', { rows: 4, readonly: !set, 'aria-label': field.q, oninput: (e) => set(field.key, e.target.value, false) }, value || '');
     } else {
       const numeric = field.type === 'number';
       control = h('div', { class: 'answer-row' },
         h('input', {
-          type: 'text', class: numeric ? 'short' : '', inputmode: numeric ? 'decimal' : null, 'aria-label': field.q,
+          type: 'text', readonly: !set, class: numeric ? 'short' : '', inputmode: numeric ? 'decimal' : null, 'aria-label': field.q,
           value: numeric ? J.faDigits(value || '') : value || '',
           onchange: (e) => set(field.key, numeric ? J.latinDigits(e.target.value).replace(/[^\d.]/g, '') : e.target.value.trim(), false),
         }),
@@ -50,7 +50,7 @@
     // commentIf: کادر توضیح فقط وقتی لازم است
     const wantsComment = field.comment && (!field.commentIf || value === field.commentIf || has(values[field.comment]));
     const note = wantsComment && h('input', {
-      type: 'text', class: 'comment', placeholder: 'توضیح (اختیاری)', 'aria-label': `توضیح: ${field.q}`,
+      type: 'text', class: 'comment', readonly: !set, placeholder: set ? 'توضیح (اختیاری)' : null, 'aria-label': `توضیح: ${field.q}`,
       value: values[field.comment] || '',
       onchange: (e) => set(field.comment, e.target.value.trim(), false),
     });

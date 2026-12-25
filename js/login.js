@@ -10,7 +10,7 @@
   let dialog = null;
 
   // onDone پس از ورود موفق اجرا می‌شود؛ صفحه‌ی زیرین تا آن زمان پنهان است
-  function show(onDone) {
+  function show(onDone, about = 'برای دیدن اطلاعات بیماران وارد شوید') {
     if (dialog) return;
     let passed = false;
     const name = h('input', { id: 'login-name', dir: 'ltr', autocomplete: 'username', autocapitalize: 'none', spellcheck: 'false', required: true });
@@ -48,7 +48,7 @@
     dialog = h('dialog', { class: 'login', 'aria-labelledby': 'login-title' },
       h('form', { novalidate: true, onsubmit: submit },
         h('h1', { id: 'login-title' }, 'دفتر جراحی'),
-        h('p', { class: 'muted' }, 'برای دیدن اطلاعات بیماران وارد شوید'),
+        h('p', { class: 'muted' }, about),
         h('label', { for: 'login-name' }, 'نام کاربری'), name,
         h('label', { for: 'login-password' }, 'رمز عبور'), password,
         error,

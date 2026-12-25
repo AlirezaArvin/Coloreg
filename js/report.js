@@ -14,6 +14,7 @@
   let ctx = null;
 
   const item = () => Store.get(ctx.id);
+  const editable = () => Store.can('report_edit');
   const valuesOf = (caseId) => Store.get(caseId)?.report?.values || {};
 
   function visible(field, values) {
@@ -102,7 +103,7 @@
 
   /* ---------- پرسش‌ها ---------- */
 
-  const question = (field, values) => window.UI.question(field, values, set,
+  const question = (field, values) => window.UI.question(field, values, editable() && set,
     ctx.fresh.has(field.key) || ctx.fresh.has(field.comment));
 
   function sectionView(section, index) {
@@ -168,7 +169,7 @@
     const index = SCHEMA.findIndex((s) => s.id === ctx.tab);
     const scroll = window.scrollY;
 
-    ctx.root.replaceChildren(h('section', { class: 'file' },
+    ctx.root.replaceChildren(h('section', { class: editable() ? 'file' : 'file view-only' },
       h('div', { class: 'file-bar' },
         h('button', { type: 'button', onclick: () => ctx.onBack() }, '→ بازگشت'),
         ctx.undo && ctx.fresh.size > 0 && h('button', { type: 'button', onclick: undoLast }, 'برگرداندن آخرین ضبط')),

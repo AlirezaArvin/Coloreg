@@ -18,6 +18,7 @@
   let ctx = null;
 
   const item = () => Store.get(ctx.id);
+  const editable = () => Store.can('followup_edit');
   const record = (caseId) => {
     const saved = Store.get(caseId)?.followup;
     return { discharge: saved?.discharge || {}, visits: (saved?.visits || []).slice().sort((a, b) => a.date.localeCompare(b.date)) };
@@ -100,14 +101,14 @@
       h('div', { class: 'answer-row' },
         h('label', { for: 'visit-date' }, 'تاریخ مراجعه'),
         h('input', {
-          id: 'visit-date', type: 'text', inputmode: 'numeric', dir: 'ltr', value: J.formatShort(visit.date),
+          id: 'visit-date', type: 'text', readonly: !editable(), inputmode: 'numeric', dir: 'ltr', value: J.formatShort(visit.date),
           onchange: (e) => {
             const iso = J.parse(e.target.value);
             if (iso) setDate(visit.id, iso);
             else { ctx.toast('تاریخ را مانند ۱۴۰۵/۱۰/۱۴ بنویسید.'); e.target.value = J.formatShort(visit.date); }
           },
         }),
-        h('button', { type: 'button', 'aria-expanded': String(ctx.picking), onclick: () => { ctx.picking = !ctx.picking; draw(); } }, '📅 تقویم')),
+        editable() && h('button', { type: 'button', 'aria-expanded': String(ctx.picking), onclick: () => { ctx.picking = !ctx.picking; draw(); } }, '📅 تقویم')),
       h('p', { class: 'muted' }, `${J.formatLong(visit.date)} · ${sinceSurgery(visit.date)}`),
       picker);
   }
@@ -283,7 +284,7 @@
     return h('div', { class: 'follow-section', 'data-section': section.id },
       h('div', { class: 'note-head section-head' },
         h('h2', {}, section.title),
-        unanswered && unanswered.length > 0 && h('button', {
+        editable() && unanswered && unanswered.length > 0 && h('button', {
           type: 'button',
           onclick: () => {
             const next = { ...valuesOf(ctx.id, ctx.page) };
@@ -294,7 +295,7 @@
         }, unanswered.length === complications().length ? '✓ هیچ عارضه‌ای نداشت' : '✓ بقیه: خیر'),
         voice.button),
       voice.status,
-      section.fields.filter((f) => visible(f, values)).map((f) => question(f, values, set, ctx.fresh.has(f.key) || ctx.fresh.has(f.comment))));
+      section.fields.filter((f) => visible(f, values)).map((f) => question(f, values, editable() && set, ctx.fresh.has(f.key) || ctx.fresh.has(f.comment))));
   }
 
   function go(page) {
@@ -320,7 +321,7 @@
     const tab = (page, title, sub) => h('button', { type: 'button', 'aria-current': ctx.page === page ? 'page' : null, onclick: () => go(page) },
       h('span', {}, title), h('small', {}, sub));
 
-    ctx.root.replaceChildren(h('section', { class: 'file' },
+    ctx.root.replaceChildren(h('section', { class: editable() ? 'file' : 'file view-only' },
       h('div', { class: 'file-bar' },
         h('button', { type: 'button', onclick: () => ctx.onBack() }, '→ بازگشت'),
         ctx.undo && ctx.fresh.size > 0 && h('button', { type: 'button', onclick: undoLast }, 'برگرداندن آخرین ضبط')),
@@ -331,7 +332,7 @@
       h('nav', { class: 'sections report-tabs', 'aria-label': 'صفحه‌های پیگیری' },
         tab(DISCHARGE, 'ترخیص', 'دوره‌ی بستری'),
         visits.map((v) => tab(v.id, visitTitle(visits, v.id), J.formatShort(v.date))),
-        h('button', { type: 'button', class: 'add-visit', onclick: addVisit }, '＋ مراجعه‌ی جدید')),
+        editable() && h('button', { type: 'button', class: 'add-visit', onclick: addVisit }, '＋ مراجعه‌ی جدید')),
       visit && dateBar(visit),
       h('div', { class: 'voice-box' },
         all.button,
@@ -342,7 +343,7 @@
       SCHEMA[kindOf(ctx.page)].filter((s) => !s.stoma || showStoma(values)).map((s) => sectionView(s, values)),
       h('div', { class: 'export-box' },
         h('button', { type: 'button', class: 'primary export', onclick: exportAll }, '⬇ خروجی همه‌ی پیگیری‌ها (PDF و Word)'),
-        visit && h('p', {}, h('button', { type: 'button', class: 'remove-visit', onclick: () => removeVisit(visit.id) }, 'حذف این مراجعه')))));
+        editable() && visit && h('p', {}, h('button', { type: 'button', class: 'remove-visit', onclick: () => removeVisit(visit.id) }, 'حذف این مراجعه')))));
     window.scrollTo(0, scroll);
   }
 

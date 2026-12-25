@@ -104,8 +104,11 @@
   let rev = 0;
   let epoch = 0;
   let user = '';
+  let role = '';
+  let access = []; // کارهایی که این کاربر اجازه دارد؛ سرور هم جداگانه بررسی می‌کند
   let offline = false;
   let lastStamp = 0;
+  let started = false;
   let saves = 0; // شمار پاسخ‌های ثبت
   let flushing = null;
   let polling = null;
@@ -115,7 +118,9 @@
   // هر مورد صف کلید جدایی دارد تا زبانه‌های مرورگر صف هم را خراب نکنند
   function queue() {
     return Object.keys(localStorage).filter((k) => k.startsWith(QUEUE)).sort()
-      .map((key) => ({ key, op: JSON.parse(localStorage.getItem(key) || 'null') })).filter((x) => x.op);
+      .map((key) => ({ key, op: JSON.parse(localStorage.getItem(key) || 'null') }))
+      // روی دستگاه مشترک، تغییرهای نفرستاده‌ی هر کس تا ورود خودش می‌ماند
+      .filter((x) => x.op && (!x.op.by || !user || x.op.by === user));
   }
 
   function rebuild() {
@@ -135,7 +140,7 @@
     // نوشتن پیاپی در یک کادر یک تغییر است
     const merge = last && op.kind === 'update' && last.op.kind === 'update' && last.op.caseId === op.caseId && last.key !== sending
       && same(last.op.changes.map((c) => c.path), op.changes.map((c) => c.path));
-    localStorage.setItem(QUEUE + id, JSON.stringify({ ...op, id }));
+    localStorage.setItem(QUEUE + id, JSON.stringify({ ...op, id, by: user || undefined }));
     if (merge) localStorage.removeItem(last.key);
     rebuild();
     announce();
@@ -157,7 +162,10 @@
       throw e;
     }
     if (response.status === 401 && path !== 'login') listeners.onLogin();
-    if (!response.ok) throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status });
+    if (!response.ok) {
+      const reason = await response.json().then((x) => x.error, () => '');
+      throw Object.assign(new Error(`HTTP ${response.status}`), { status: response.status, reason, denied: reason === 'no access' });
+    }
     return response;
   }
 
@@ -177,13 +185,13 @@
           else server.delete(next.op.caseId);
           saves++;
         } catch (e) {
-          if (![400, 410, 413].includes(e.status)) throw e;
+          if (![400, 410, 413].includes(e.status) && !e.denied) throw e;
           // سرور هرگز این را نمی‌پذیرد؛ کنار گذاشته می‌شود تا راه بقیه باز بماند
           if (e.status === 410) server.delete(next.op.caseId);
           localStorage.setItem(REJECTED + next.op.id, JSON.stringify(next.op));
           localStorage.removeItem(next.key);
           rebuild();
-          listeners.onRejected(next.op);
+          listeners.onRejected(next.op, e);
           listeners.onChange();
           continue;
         }
@@ -220,19 +228,20 @@
       throw e;
     }
     offline = false;
+    // دسترسی عوض شده یا کس دیگری وارد شده است: چیزی از پیش در صفحه نماند
+    if (started && (data.user !== user || !same(data.access, access))) { location.reload(); return; }
     const before = JSON.stringify([cases, [...withFiles]]);
     if (data.full) server.clear();
     data.cases.forEach((c) => server.set(c.id, c));
     data.deleted.forEach((id) => server.delete(id));
     withFiles = new Set(data.withFiles);
-    ({ rev, epoch, user } = data);
+    ({ rev, epoch, user, role, access } = data);
     rebuild();
     announce();
     if (JSON.stringify([cases, [...withFiles]]) !== before) listeners.onChange();
   }
 
   // تا سرور پاسخ ندهد فهرستی نشان داده نمی‌شود، تا «خالی» با «قطع» اشتباه نشود
-  let started = false;
   async function ready() {
     if (!remote) { cases = readLocal(); return; }
     await poll();
@@ -267,13 +276,19 @@
     flush,
     poll: () => poll().catch(() => {}),
     listen: (handlers) => { listeners = { ...listeners, ...handlers }; },
-    login: (name, password) => request('login', { method: 'POST', body: JSON.stringify({ name, password }) }),
+    async login(name, password) {
+      const next = await (await request('login', { method: 'POST', body: JSON.stringify({ name, password }) })).json();
+      // صفحه‌ی نفر قبلی برای نفر تازه باز نمی‌ماند
+      if (user && next.user !== user) { location.reload(); await new Promise(() => {}); }
+    },
     // تغییرهای مانده اول به سرور می‌روند؛ اگر نشود خطا می‌دهد و کاربر خارج نمی‌شود
     async logout() {
       await flush();
       await request('logout', { method: 'POST', body: '{}' });
     },
     user: () => user,
+    role: () => role,
+    can: (permission) => !remote || access.includes(permission),
     hasFiles: (id) => withFiles.has(id),
     reload() {
       if (remote) poll().catch(() => {});
